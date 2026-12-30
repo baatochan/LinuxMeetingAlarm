@@ -73,6 +73,12 @@ class ParseEventTest(unittest.TestCase):
         self.assertIsNone(meeting.series_id)
         self.assertIsNone(meeting.join_url)
 
+    def test_only_web_links_are_kept(self):
+        for url in ("file:///etc/passwd", "--some-option", ""):
+            meeting = parse_event(example_event(onlineMeeting={"joinUrl": url}))
+            with self.subTest(url=url):
+                self.assertIsNone(meeting.join_url)
+
     def test_title_with_half_an_emoji_can_be_printed_and_saved(self):
         meeting = parse_event(example_event(subject="Party \ud83c"))
         self.assertEqual(meeting.title, "Party ?")

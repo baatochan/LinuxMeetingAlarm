@@ -5,6 +5,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 APP_DIR = "linux-meeting-alarm"
 
@@ -14,10 +15,30 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True)
+class Stage:
+    """One of the alarms that ring before a meeting."""
+
+    enabled: bool
+    minutes_before: int
+
+
+DEFAULT_STAGES: tuple[Stage, ...] = (Stage(True, 10), Stage(True, 2), Stage(True, 0))
+
+# Each one is a file in assets/sounds. The first one is the default.
+ALARM_SOUNDS = ("Platinum", "Krypton", "Scandium", "Oxygen", "Helium", "Beep")
+
+
+@dataclass(frozen=True)
 class Config:
     """The user's settings."""
 
     calendar_client: Path
+    stages: tuple[Stage, ...] = DEFAULT_STAGES
+    # A PipeWire node name, or None for the system default.
+    sound_output: str | None = None
+    alarm_sound: str = ALARM_SOUNDS[0]
+    # In percent, or None to leave the volume alone.
+    alarm_volume: int | None = 100
 
 
 def config_path() -> Path:
@@ -35,8 +56,61 @@ def load_config() -> Config:
         raise ConfigError(f"{path} does not exist. See Setup in README.md.") from None
     except (OSError, ValueError) as exc:
         raise ConfigError(f"Cannot read {path}: {exc}") from exc
+    try:
+        return _parse_config(data)
+    except ConfigError as exc:
+        raise ConfigError(f"{exc} in {path}") from None
 
-    calendar_client = data.get("calendar_client") if isinstance(data, dict) else None
+
+def _parse_config(data: Any) -> Config:
+    if not isinstance(data, dict):
+        raise ConfigError("Expected a JSON object")
+
+    calendar_client = data.get("calendar_client")
     if not isinstance(calendar_client, str) or not calendar_client:
-        raise ConfigError(f'"calendar_client" is not set in {path}')
-    return Config(calendar_client=Path(os.path.expanduser(calendar_client)))
+        raise ConfigError('"calendar_client" is not set')
+
+    sound_output = data.get("sound_output")
+    if sound_output is not None and not isinstance(sound_output, str):
+        raise ConfigError('"sound_output" must be a name or null')
+
+    alarm_sound = data.get("alarm_sound", ALARM_SOUNDS[0])
+    if alarm_sound not in ALARM_SOUNDS:
+        raise ConfigError(f'"alarm_sound" must be one of {", ".join(ALARM_SOUNDS)}')
+
+    alarm_volume = data.get("alarm_volume", 100)
+    # isinstance would also accept true and false, which count as integers in Python.
+    if alarm_volume is not None and (
+        type(alarm_volume) is not int or not 1 <= alarm_volume <= 100
+    ):
+        raise ConfigError('"alarm_volume" must be from 1 to 100, or null')
+
+    stages = DEFAULT_STAGES
+    if "stages" in data:
+        stages = _parse_stages(data["stages"])
+
+    return Config(
+        calendar_client=Path(os.path.expanduser(calendar_client)),
+        stages=stages,
+        sound_output=sound_output,
+        alarm_sound=alarm_sound,
+        alarm_volume=alarm_volume,
+    )
+
+
+def _parse_stages(data: Any) -> tuple[Stage, ...]:
+    if not isinstance(data, list) or len(data) != len(DEFAULT_STAGES):
+        raise ConfigError(f'"stages" must be a list of {len(DEFAULT_STAGES)}')
+    return tuple(_parse_stage(item) for item in data)
+
+
+def _parse_stage(data: Any) -> Stage:
+    if not isinstance(data, dict):
+        raise ConfigError('Each of the "stages" must be an object')
+    enabled = data.get("enabled")
+    minutes_before = data.get("minutes_before")
+    if not isinstance(enabled, bool):
+        raise ConfigError('"enabled" must be true or false for each of the "stages"')
+    if type(minutes_before) is not int or minutes_before < 0:
+        raise ConfigError('"minutes_before" must be 0 or more for each of the "stages"')
+    return Stage(enabled, minutes_before)

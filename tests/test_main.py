@@ -7,7 +7,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from meeting_alarm.__main__ import format_meetings, list_meetings, main
 from meeting_alarm.calendar_source import CalendarError
@@ -119,9 +119,9 @@ class ListMeetingsTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    def run_main(self, **list_result):
+    def run_main(self, *arguments, **list_result):
         with (
-            patch("sys.argv", ["meeting_alarm", "list"]),
+            patch("sys.argv", ["meeting_alarm", *(arguments or ["list"])]),
             patch("meeting_alarm.__main__.list_meetings", **list_result),
             redirect_stderr(io.StringIO()) as errors,
         ):
@@ -133,6 +133,24 @@ class MainTest(unittest.TestCase):
     def test_errors_are_shown_and_change_the_exit_code(self):
         result = self.run_main(side_effect=StoreError("damaged"))
         self.assertEqual(result, (1, "Error: damaged\n"))
+
+    def test_alarms_need_a_config(self):
+        for command in ("run", "test-alarm"):
+            with (
+                self.subTest(command=command),
+                patch(
+                    "meeting_alarm.__main__.load_config", side_effect=ConfigError("x")
+                ),
+            ):
+                self.assertEqual(self.run_main(command), (1, "Error: x\n"))
+
+    def test_stage_numbers_start_at_one(self):
+        with (
+            patch("meeting_alarm.__main__.load_config") as load_config,
+            patch("meeting_alarm.__main__.run_test_alarm", return_value=0) as run,
+        ):
+            self.run_main("test-alarm", "--stage", "3")
+        run.assert_called_once_with(load_config.return_value, ANY, stage_index=2)
 
 
 if __name__ == "__main__":

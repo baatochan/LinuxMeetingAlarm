@@ -40,9 +40,11 @@ Normal notifications are easy to overlook or dismiss. This app escalates until t
   - **Skip this meeting:** no more alarms for this occurrence
   - **Mute series:** only for recurring meetings
 - Being in a call also stops the alarm: Edge has a `Stream/Input/Audio` stream in `pw-dump`. This only counts for a meeting that has started, and not if the user was already in that call beforehand (back-to-back meetings).
-- Overlapping meetings each get their own window, stacked on the primary screen. Handling one reveals the next. The sound plays only once at a time and continues until every open alarm is handled.
+- Overlapping meetings are shown one at a time, starting with the one that starts first. Handling one reveals the next, and the window says how many are waiting. The sound plays only once at a time and continues until every open alarm is handled.
 - A new stage for a meeting replaces its previous window if that one is still open.
-- Handle meetings added or found after a stage has passed.
+- If several stages have already passed, for example because the meeting was added late or the PC was asleep, only the latest one rings.
+- An alarm that nobody reacted to stops when the meeting ends.
+- If a meeting is moved, its alarms ring again for the new time, unless it is skipped.
 
 ## Tray icon
 
@@ -59,6 +61,8 @@ A settings window, opened from the tray icon. Changes apply without a restart.
   - Store the PipeWire node name, because numeric IDs can change.
   - If the chosen device is not connected, keep the choice, play on the system default and show a warning.
   - A test button plays the alarm sound on the selected device.
+- **Alarm sound:** a choice of several included sounds.
+- **Alarm volume:** the speaker volume while an alarm rings, 100% by default, or "Leave my volume alone". The old volume comes back afterwards, also after a crash. This only applies to built-in speakers chosen as the sound output. The system default, headphones, and USB and HDMI outputs are left alone, because a sudden loud alarm could hurt someone who is wearing headphones.
 - **Phone ringing:** on/off, off by default, with a choice of paired KDE Connect devices.
   - Store the device ID and show the device name. Show which devices are currently reachable.
   - A test button rings the selected phone.
@@ -82,7 +86,7 @@ Toolkit: PyQt5 (system package). Sound is played with `pw-play`, because it can 
 ```
 
 - Dark background, large text and a live countdown. The accent colour gets stronger with each stage: blue, orange, red.
-- Hard to dismiss by accident: it only reacts to mouse clicks on its buttons. Enter, Space, Esc and closing the window do nothing.
+- Hard to dismiss by accident: it only reacts to mouse clicks on its buttons, and ignores them for the first second. Enter, Space, Esc and closing the window do nothing.
 
 **Tray icon**
 

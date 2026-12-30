@@ -1,11 +1,18 @@
 # SPDX-License-Identifier: MIT
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from meeting_alarm.config import ConfigError, config_path, load_config
+from meeting_alarm.config import (
+    DEFAULT_STAGES,
+    ConfigError,
+    Stage,
+    config_path,
+    load_config,
+)
 
 
 class LoadConfigTest(unittest.TestCase):
@@ -28,6 +35,87 @@ class LoadConfigTest(unittest.TestCase):
     def test_unknown_home_folder_is_left_as_it_is(self):
         self.write_config('{"calendar_client": "~no-such-user/server.py"}')
         self.assertEqual(load_config().calendar_client, Path("~no-such-user/server.py"))
+
+    def test_defaults(self):
+        self.write_config('{"calendar_client": "server.py"}')
+        config = load_config()
+        self.assertEqual(
+            config.stages, (Stage(True, 10), Stage(True, 2), Stage(True, 0))
+        )
+        self.assertIsNone(config.sound_output)
+        self.assertEqual(config.alarm_sound, "Platinum")
+        self.assertEqual(config.alarm_volume, 100)
+
+    def write_stages(self, *stages):
+        self.write_config(json.dumps({"calendar_client": "x", "stages": stages}))
+
+    def test_own_stages_and_sound_output(self):
+        stages = [
+            {"enabled": False, "minutes_before": 15},
+            {"enabled": True, "minutes_before": 5},
+            {"enabled": True, "minutes_before": 0},
+        ]
+        self.write_config(
+            json.dumps(
+                {
+                    "calendar_client": "server.py",
+                    "stages": stages,
+                    "sound_output": "speakers",
+                }
+            )
+        )
+        config = load_config()
+        self.assertEqual(
+            config.stages, (Stage(False, 15), Stage(True, 5), Stage(True, 0))
+        )
+        self.assertEqual(config.sound_output, "speakers")
+
+    def test_invalid_stages(self):
+        valid = {"enabled": True, "minutes_before": 5}
+        invalid_stages = (
+            {},
+            [],
+            {"enabled": 1, "minutes_before": 5},
+            {"enabled": True, "minutes_before": -1},
+            {"enabled": True, "minutes_before": "5"},
+            {"enabled": True, "minutes_before": True},
+        )
+        for invalid in invalid_stages:
+            self.write_stages(valid, valid, invalid)
+            with self.subTest(invalid=invalid), self.assertRaises(ConfigError):
+                load_config()
+
+    def test_wrong_number_of_stages(self):
+        for count in (0, len(DEFAULT_STAGES) + 1):
+            self.write_stages(*[{"enabled": True, "minutes_before": 5}] * count)
+            with self.subTest(count=count), self.assertRaises(ConfigError):
+                load_config()
+
+    def write_setting(self, name, value):
+        self.write_config(json.dumps({"calendar_client": "x", name: value}))
+
+    def test_own_alarm_sound_and_volume(self):
+        self.write_setting("alarm_sound", "Krypton")
+        self.assertEqual(load_config().alarm_sound, "Krypton")
+        for volume in (1, 100, None):
+            self.write_setting("alarm_volume", volume)
+            with self.subTest(volume=volume):
+                self.assertEqual(load_config().alarm_volume, volume)
+
+    def test_invalid_sound_settings(self):
+        invalid_settings = [
+            ("sound_output", 1),
+            ("alarm_sound", "../other"),
+            ("alarm_sound", None),
+            ("alarm_volume", 0),
+            ("alarm_volume", 101),
+            ("alarm_volume", 50.5),
+            ("alarm_volume", True),
+        ]
+        for name, value in invalid_settings:
+            self.write_setting(name, value)
+            with self.subTest(name=name, value=value), self.assertRaises(ConfigError):
+                load_config()
 
     def test_missing_file(self):
         with self.assertRaises(ConfigError):

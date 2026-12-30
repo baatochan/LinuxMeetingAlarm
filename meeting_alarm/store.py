@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Saves the calendar copy and the user's choices between runs."""
+"""Saves what the app has to remember between runs."""
 
 import json
 import os
@@ -12,6 +12,7 @@ from typing import Any
 from .config import APP_DIR
 from .meeting import Meeting
 from .rules import Choices, EventChoice
+from .scheduler import Handled
 
 
 class StoreError(Exception):
@@ -26,6 +27,15 @@ class SavedCalendar:
     meetings: list[Meeting]
 
 
+@dataclass(frozen=True)
+class SavedVolume:
+    """The volume to put back after an alarm, in percent."""
+
+    output_name: str
+    before_alarm: int
+    during_alarm: int
+
+
 def state_dir() -> Path:
     """Return the folder for data that the app saves by itself."""
     base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
@@ -38,6 +48,8 @@ class Store:
     def __init__(self, directory: Path) -> None:
         self._calendar_file = directory / "calendar.json"
         self._choices_file = directory / "choices.json"
+        self._handled_file = directory / "handled.json"
+        self._volume_file = directory / "volume.json"
 
     def save_calendar(self, calendar: SavedCalendar) -> None:
         """Replace the saved calendar."""
@@ -54,7 +66,7 @@ class Store:
             return None
         try:
             return SavedCalendar(
-                fetched_at=datetime.fromisoformat(data["fetched_at"]),
+                fetched_at=_parse_time(data["fetched_at"]),
                 meetings=[_meeting_from_json(item) for item in data["meetings"]],
             )
         except (KeyError, TypeError, ValueError) as exc:
@@ -82,6 +94,51 @@ class Store:
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             raise StoreError(f"Invalid data in {self._choices_file}: {exc!r}") from exc
 
+    def save_handled(self, handled: dict[str, Handled]) -> None:
+        """Replace the saved reactions to alarms."""
+        data = {
+            id_: {
+                "meeting_start": item.meeting_start.isoformat(),
+                "until": item.until.isoformat(),
+            }
+            for id_, item in handled.items()
+        }
+        _write_json(self._handled_file, data)
+
+    def load_handled(self) -> dict[str, Handled]:
+        """Return the saved reactions, by event ID."""
+        data = _read_json(self._handled_file)
+        if data is None:
+            return {}
+        try:
+            return {
+                id_: Handled(
+                    meeting_start=_parse_time(item["meeting_start"]),
+                    until=_parse_time(item["until"]),
+                )
+                for id_, item in data.items()
+            }
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise StoreError(f"Invalid data in {self._handled_file}: {exc!r}") from exc
+
+    def save_volume(self, volume: SavedVolume | None) -> None:
+        """Replace the saved volume. None means that there is nothing to put back."""
+        _write_json(self._volume_file, asdict(volume) if volume else None)
+
+    def load_volume(self) -> SavedVolume | None:
+        """Return the volume to put back, or None if it was not changed."""
+        data = _read_json(self._volume_file)
+        if data is None:
+            return None
+        try:
+            return SavedVolume(
+                output_name=str(data["output_name"]),
+                before_alarm=int(data["before_alarm"]),
+                during_alarm=int(data["during_alarm"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise StoreError(f"Invalid data in {self._volume_file}: {exc!r}") from exc
+
 
 def _meeting_to_json(meeting: Meeting) -> dict[str, Any]:
     data = asdict(meeting)
@@ -91,9 +148,17 @@ def _meeting_to_json(meeting: Meeting) -> dict[str, Any]:
 
 
 def _meeting_from_json(data: dict[str, Any]) -> Meeting:
-    start = datetime.fromisoformat(data["start"])
-    end = datetime.fromisoformat(data["end"])
+    start, end = _parse_time(data["start"]), _parse_time(data["end"])
     return Meeting(**{**data, "start": start, "end": end})
+
+
+def _parse_time(text: str) -> datetime:
+    time = datetime.fromisoformat(text)
+    # Python refuses to compare times with and without a timezone, so a single one
+    # would break the scheduler for all meetings.
+    if time.tzinfo is None:
+        raise ValueError(f"no timezone in {text}")
+    return time
 
 
 def _read_json(path: Path) -> Any:
@@ -118,5 +183,5 @@ def _write_json(path: Path, data: Any) -> None:
             temp_file.replace(path)
         finally:
             temp_file.unlink(missing_ok=True)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         raise StoreError(f"Cannot write {path}: {exc}") from exc

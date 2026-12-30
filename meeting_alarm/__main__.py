@@ -2,12 +2,14 @@
 """Command line entry point: python3 -m meeting_alarm <command>"""
 
 import argparse
+import logging
 import sys
 from datetime import UTC, date, datetime
 from itertools import groupby
 
+from .app import run_app, run_test_alarm
 from .calendar_source import CalendarError, fetch_meetings, load_client
-from .config import ConfigError, load_config
+from .config import DEFAULT_STAGES, ConfigError, load_config
 from .meeting import Meeting
 from .rules import Choices, decide
 from .store import SavedCalendar, Store, StoreError, state_dir
@@ -17,12 +19,27 @@ def main() -> int:
     """Run the command given by the user and return the exit code."""
     parser = argparse.ArgumentParser(prog="meeting_alarm")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("run", help="ring for the coming meetings")
     commands.add_parser("list", help="show the next 7 days and what will ring")
-    parser.parse_args()
+    test_alarm = commands.add_parser("test-alarm", help="show how an alarm looks")
+    test_alarm.add_argument(
+        "--stage",
+        type=int,
+        choices=range(1, len(DEFAULT_STAGES) + 1),
+        default=1,
+        help="which of the alarm stages to show (default: 1)",
+    )
+    args = parser.parse_args()
+    logging.basicConfig(format="%(levelname)s: %(message)s")
 
+    store = Store(state_dir())
     try:
-        list_meetings(Store(state_dir()), datetime.now(UTC))
-    except StoreError as exc:
+        if args.command == "run":
+            return run_app(load_config(), store)
+        if args.command == "test-alarm":
+            return run_test_alarm(load_config(), store, stage_index=args.stage - 1)
+        list_meetings(store, datetime.now(UTC))
+    except (ConfigError, StoreError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     return 0

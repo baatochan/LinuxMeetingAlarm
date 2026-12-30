@@ -74,6 +74,7 @@ def parse_event(event: dict[str, Any]) -> Meeting:
     # Graph sends null, not just a missing key, for fields without a value.
     response_status = event.get("responseStatus") or {}
     online_meeting = event.get("onlineMeeting") or {}
+    join_url = online_meeting.get("joinUrl") or ""
     return Meeting(
         id=event["id"],
         title=_clean_title(event.get("subject") or "(No title)"),
@@ -84,7 +85,8 @@ def parse_event(event: dict[str, Any]) -> Meeting:
         all_day=event["isAllDay"],
         cancelled=event["isCancelled"],
         series_id=event.get("seriesMasterId"),
-        join_url=online_meeting.get("joinUrl"),
+        # Links come from other people, so anything but a web address is dropped.
+        join_url=join_url if join_url.startswith("https://") else None,
     )
 
 
