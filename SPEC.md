@@ -1,0 +1,120 @@
+# Linux Meeting Alarm - scope
+
+## Goal
+
+Normal notifications are easy to overlook or dismiss. This app escalates until the user clearly reacts, so that Teams meetings are not missed.
+
+## Environment
+
+- Ubuntu 24.04, KDE Plasma 5.27, X11, PipeWire. Teams runs as an Edge PWA.
+- System Python (`/usr/bin/python3`), where `gi` and `pydbus` are available.
+- Settings and machine-specific values (including the path to the calendar client) live in a local config file outside the repo.
+
+## Calendar source
+
+- Import `GraphClient` from a local checkout of [LinuxEntraOutlookCalendarMCP](https://github.com/baatochan/LinuxEntraOutlookCalendarMCP) (`server.py`). Do not copy it.
+- Call `GET /me/calendarView` through `GraphClient.request()` to get JSON. `tool_list_events` only returns formatted text, but shows the query, fields and paging.
+- The app only reads the calendar, never writes.
+- Poll every 2 minutes for the next 7 days. Keep a local copy so alarms work offline.
+- Skipped occurrences must stay skipped if the meeting is moved. Check whether event IDs stay stable, or use Graph immutable IDs. `request()` already sets a `Prefer` header for the timezone, so the values must be combined.
+
+## What rings
+
+- Default: ring if `showAs` is `busy` or `tentative`. Do not ring for any other status, or for declined, cancelled or all-day events.
+- Meetings answered with "Follow" in Outlook appear as `free`, so they stay silent.
+- Local choices, highest priority first:
+  1. One event or occurrence: "Skip this one" or "Always ring"
+  2. Series (`seriesMasterId`): "Mute series"
+  3. The default rule
+
+## Alarm
+
+- Up to three stages, by default 10 minutes before, 2 minutes before, and at the start. Times are configurable, and each stage can be turned off (see Settings).
+- Each stage opens a full-screen window on the primary screen, on top of everything, with the title and time always shown, and loops a sound until the user reacts.
+- The sound plays on the output chosen in Settings, for example the laptop speakers while a headset stays the system default. The app never changes the system default.
+- No reaction for 30 seconds: if phone ringing is on, also ring the chosen phone through KDE Connect and send it the meeting title.
+- Buttons:
+  - **Got it:** silences this stage only; later stages still ring
+  - **Join:** opens the Teams link and stops the remaining stages; hidden if there is no link
+  - **Skip this meeting:** no more alarms for this occurrence
+  - **Mute series:** only for recurring meetings
+- Being in a call also stops the alarm: Edge has a `Stream/Input/Audio` stream in `pw-dump`. This only counts for a meeting that has started, and not if the user was already in that call beforehand (back-to-back meetings).
+- Overlapping meetings each get their own window, stacked on the primary screen. Handling one reveals the next. The sound plays only once at a time and continues until every open alarm is handled.
+- A new stage for a meeting replaces its previous window if that one is still open.
+- Handle meetings added or found after a stage has passed.
+
+## Tray icon
+
+- Lists the next 7 days, with Skip this one, Mute series and Always ring for each meeting.
+- Skipped and muted meetings stay visible but greyed out, and can be undone.
+- Opens the settings window.
+
+## Settings
+
+A settings window, opened from the tray icon. Changes apply without a restart.
+
+- **Alarm stages:** each of the three stages has an on/off switch and a time in minutes before the start (0 = at the start). Defaults: 10, 2 and 0, all on. Any or all of them can be turned off. If all are off, nothing rings, not even "Always ring" meetings, and the tray icon shows that alarms are off.
+- **Sound output:** "System default" (the default setting) or a specific device from the list of connected outputs.
+  - Store the PipeWire node name, because numeric IDs can change.
+  - If the chosen device is not connected, keep the choice, play on the system default and show a warning.
+  - A test button plays the alarm sound on the selected device.
+- **Phone ringing:** on/off, off by default, with a choice of paired KDE Connect devices.
+  - Store the device ID and show the device name. Show which devices are currently reachable.
+  - A test button rings the selected phone.
+
+## GUI
+
+Toolkit: PyQt5 (system package). Sound is played with `pw-play`, because it can target a PipeWire output directly by the node name stored in Settings. If it proves unreliable for looping, Qt's audio module (`python3-pyqt5.qtmultimedia`) can be added as a dependency instead. Exact sizes, spacing and colours are decided during the build, using the test alarm.
+
+**Alarm window**
+
+```text
+                 STARTS IN 2 MIN
+
+              Team planning meeting
+                  10:15 - 10:45
+
+               [      Join      ]
+               [     Got it     ]
+
+        Skip this meeting  ·  Mute series
+```
+
+- Dark background, large text and a live countdown. The accent colour gets stronger with each stage: blue, orange, red.
+- Hard to dismiss by accident: it only reacts to mouse clicks on its buttons. Enter, Space, Esc and closing the window do nothing.
+
+**Tray icon**
+
+- The icon shows the state: normal, meeting soon, alarms off, or problem. The tooltip shows the next meeting.
+- Left click opens a small window with meetings grouped by day. Each has a status (Rings, Skipped, Muted or Free) and a menu to change it.
+- Right click opens a menu with Settings, Test alarm and Quit.
+
+**Settings window**
+
+- One window that follows the desktop theme, with three sections: Alarm times, Sound and Phone.
+
+## Reliability
+
+- systemd user service: starts at login, restarts on crash, single instance.
+- Clear warning if the calendar data is stale or the phone ring fails. Never fail silently.
+- Known limit: the PC must be awake.
+
+## Out of scope
+
+Calendar editing, multiple accounts, other platforms, hiding titles during screen sharing.
+
+## Build order
+
+1. Read, filter and store meetings
+2. Config file, scheduler, full-screen alarm and sound, with a command to trigger a test alarm
+3. Tray list with skip / mute / always ring, and the settings window (alarm stages and sound output)
+4. Call detection
+5. Phone ring and its settings
+6. systemd service
+
+The filtering, priority, scheduling and settings rules need automated tests.
+
+## Not tested yet
+
+- Call detection during a real Teams call
+- Ringing the phone while on a VPN
