@@ -2,7 +2,6 @@
 """Connects the calendar, the scheduler, the alarm window and the sound."""
 
 import logging
-import shutil
 import signal
 import sys
 from collections.abc import Callable
@@ -10,13 +9,14 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from types import TracebackType
 
-from PyQt5.QtCore import QObject, QProcess, QTimer, QUrl
-from PyQt5.QtGui import QCursor, QDesktopServices
+from PyQt5.QtCore import QObject, QTimer
+from PyQt5.QtGui import QCursor
 from PyQt5.QtWidgets import QApplication
 
 from .calendar_poller import CalendarPoller
 from .calls import CallDetector
 from .config import Config, ConfigError, save_config
+from .links import open_link
 from .meeting import Meeting
 from .outputs import check_output
 from .phone import PhoneRinger
@@ -355,15 +355,6 @@ def create_sound(config: Config, store: Store) -> LoopingSound:
     """Prepare the sound that the user chose."""
     volume = AlarmVolume(config.sound_output, config.alarm_volume, store)
     return LoopingSound(config.alarm_sound, config.sound_output, volume)
-
-
-def open_link(url: str) -> bool:
-    """Open a meeting link and return whether that worked."""
-    # Edge comes first because calls are detected by watching Edge.
-    edge = shutil.which("microsoft-edge")
-    if edge and QProcess.startDetached(edge, [url]):
-        return True
-    return QDesktopServices.openUrl(QUrl(url))
 
 
 def create_qt_app() -> QApplication:

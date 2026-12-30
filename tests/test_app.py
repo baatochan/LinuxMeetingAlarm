@@ -16,7 +16,6 @@ from meeting_alarm.app import (
     create_qt_app,
     example_alarm,
     exit_after_error,
-    open_link,
     quit_soon,
     run_app,
     run_test_alarm,
@@ -799,35 +798,6 @@ class UnexpectedErrorTest(unittest.TestCase):
             exit_after_error(ValueError, error, None)
         print_error.assert_called_once_with(ValueError, error, None)
         exit_app.assert_called_once_with(1)
-
-
-class OpenLinkTest(unittest.TestCase):
-    def setUp(self):
-        self.which = self.patch("shutil.which", return_value="/usr/bin/microsoft-edge")
-        self.start = self.patch("QProcess.startDetached", return_value=True)
-        self.default_browser = self.patch("QDesktopServices.openUrl", return_value=True)
-
-    def patch(self, name, **options):
-        patcher = patch(f"meeting_alarm.app.{name}", **options)
-        self.addCleanup(patcher.stop)
-        return patcher.start()
-
-    def test_prefers_edge(self):
-        self.assertTrue(open_link("https://example.com"))
-        self.start.assert_called_once_with(
-            "/usr/bin/microsoft-edge", ["https://example.com"]
-        )
-        self.default_browser.assert_not_called()
-
-    def test_uses_the_default_browser_without_edge(self):
-        self.which.return_value = None
-        self.assertTrue(open_link("https://example.com"))
-        self.default_browser.assert_called_once()
-
-    def test_reports_a_failure(self):
-        self.start.return_value = False
-        self.default_browser.return_value = False
-        self.assertFalse(open_link("https://example.com"))
 
 
 if __name__ == "__main__":
