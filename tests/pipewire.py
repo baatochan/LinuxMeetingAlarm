@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-def sink(id_, name, muted=False, card=None, device=None):
+def sink(id_, name, muted=False):
     """Return a sound output as `pw-dump` describes it."""
     return {
         "id": id_,
@@ -17,18 +17,10 @@ def sink(id_, name, muted=False, card=None, device=None):
                 "media.class": "Audio/Sink",
                 "node.name": name,
                 "node.description": f"The {name}",
-                "device.id": card,
-                "card.profile.device": device,
             },
             "params": {"Props": [{"mute": muted}, {"params": []}]},
         },
     }
-
-
-def sound_card(id_, device, port):
-    """Return a sound card with one active port, like "speaker" or "headphones"."""
-    route = {"direction": "Output", "device": device, "info": [2, "port.type", port]}
-    return {"id": id_, "info": {"params": {"Route": [route]}}}
 
 
 def default_output(name):
@@ -49,7 +41,7 @@ class FakePipeWire:
         environment.start()
         test.addCleanup(environment.stop)
 
-        self.connect("speaker")
+        self.connect()
         self.volume = 70
         self.set_player("exec sleep 10")
         self.add_command(
@@ -70,11 +62,18 @@ class FakePipeWire:
         path.write_text(f"#!/bin/sh\n{script}\n")
         path.chmod(0o755)
 
-    def connect(self, *ports):
-        """Connect one output called "speakers" that plays through the given port."""
-        outputs = [sink(4, "speakers", card=9, device=3)] if ports else []
-        cards = [sound_card(9, device=3, port=port) for port in ports]
-        self.add_command("pw-dump", f"echo '{json.dumps(outputs + cards)}'")
+    def connect(self):
+        """Connect one output called "speakers", which is also the default."""
+        self._set_objects(
+            [sink(4, "speakers"), {"metadata": [default_output("speakers")]}]
+        )
+
+    def disconnect(self):
+        """Disconnect every output."""
+        self._set_objects([])
+
+    def _set_objects(self, objects):
+        self.add_command("pw-dump", f"echo '{json.dumps(objects)}'")
 
     def set_player(self, script):
         """Choose what `pw-play` does after its start was noted."""

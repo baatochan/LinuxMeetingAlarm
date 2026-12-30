@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Changes the speaker volume while an alarm rings."""
+"""Changes the volume while an alarm rings."""
 
 import logging
 import os
@@ -17,8 +17,8 @@ logger = logging.getLogger(__name__)
 class AlarmVolume:
     """Sets the alarm volume, and puts the user's own volume back afterwards.
 
-    Only speakers that the user chose for the alarm are changed. The alarm volume
-    could hurt someone who is wearing headphones.
+    If the chosen output is not connected, the alarm plays on the system default. That
+    keeps its own volume, because the user did not choose it for a loud alarm.
     """
 
     def __init__(
@@ -33,38 +33,37 @@ class AlarmVolume:
     def apply(self) -> None:
         """Switch to the alarm volume."""
         self.restore()
-        if self._percent is None or self._output_name is None:
+        if self._percent is None:
             return
-        if self._saved and self._saved.output_name == self._output_name:
+        output = _find_output(self._output_name)
+        if output is None:
+            return
+        if self._saved and self._saved.output_name == output.name:
             # Still at the alarm volume after a crash. Saving that as the user's own
             # volume would lose the real one.
             return
-        speakers = _find_speakers(self._output_name)
-        if speakers is None:
-            return
         try:
-            before = _read_volume(speakers)
+            before = _read_volume(output)
             # Saved before the change, so that a crash cannot lose the old volume.
-            self._save(SavedVolume(speakers.name, before, self._percent))
-            _set_volume(speakers, self._percent)
+            self._save(SavedVolume(output.name, before, self._percent))
+            _set_volume(output, self._percent)
         except SoundError as exc:
             logger.warning("%s", exc)
 
     def restore(self) -> None:
         """Put the old volume back, or do nothing if it was not changed.
 
-        It has to be called again later if the speakers are not in use right now,
-        for example because headphones were plugged in during the alarm.
+        It has to be called again later if the output is not connected right now.
         """
         if self._saved is None:
             return
-        speakers = _find_speakers(self._saved.output_name)
-        if speakers is None:
+        output = _find_output(self._saved.output_name)
+        if output is None:
             return
         try:
             # A different volume means that the user changed it during the alarm.
-            if _read_volume(speakers) == self._saved.during_alarm:
-                _set_volume(speakers, self._saved.before_alarm)
+            if _read_volume(output) == self._saved.during_alarm:
+                _set_volume(output, self._saved.before_alarm)
         except SoundError:
             return
         self._save(None)
@@ -84,13 +83,14 @@ class AlarmVolume:
             logger.warning("%s", exc)
 
 
-def _find_speakers(output_name: str) -> Output | None:
+def _find_output(name: str | None) -> Output | None:
+    """Return the connected output with this name, or the default for None."""
     try:
         outputs = list_outputs()
     except SoundError:
         return None
     for output in outputs:
-        if output.name == output_name and output.is_speaker:
+        if output.name == name or (name is None and output.is_default):
             return output
     return None
 
@@ -120,5 +120,5 @@ def _run_wpctl(*arguments: str) -> str:
             env={**os.environ, "LC_ALL": "C"},
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise SoundError(f"Cannot use the speaker volume: {exc!r}") from exc
+        raise SoundError(f"Cannot use the volume: {exc!r}") from exc
     return result.stdout

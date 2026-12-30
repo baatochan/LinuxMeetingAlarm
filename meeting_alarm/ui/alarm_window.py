@@ -7,7 +7,14 @@ from datetime import datetime
 
 from PyQt5.QtCore import Qt, pyqtBoundSignal, pyqtSignal
 from PyQt5.QtGui import QCloseEvent, QGuiApplication
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..scheduler import Alarm
 
@@ -71,6 +78,10 @@ class AlarmWindow(QWidget):
             self._alarm = alarm
             self._alarm_shown_at = time.monotonic()
             self._show_meeting(alarm)
+            # An open menu or list would swallow the first click on the alarm. Qt only
+            # closes them by itself if the alarm window was hidden before.
+            while popup := QApplication.activePopupWidget():
+                popup.close()
         self._countdown.setText(countdown_text(alarm.meeting.start, now))
         self._others.setText(_others_text(other_alarms))
         self._warning.setText(warning or "")

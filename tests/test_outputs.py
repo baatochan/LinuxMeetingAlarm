@@ -5,10 +5,10 @@ from dataclasses import replace
 
 from meeting_alarm.outputs import Output, find_problem, parse_outputs
 
-from .pipewire import default_output, sink, sound_card
+from .pipewire import default_output, sink
 
-SPEAKERS = Output(1, "speakers", "Laptop speakers", False, False, True)
-HEADSET = Output(2, "headset", "Headset", False, True, False)
+SPEAKERS = Output(1, "speakers", "Laptop speakers", False, False)
+HEADSET = Output(2, "headset", "Headset", False, True)
 MUTED_HEADSET = replace(HEADSET, muted=True)
 
 
@@ -24,23 +24,10 @@ class ParseOutputsTest(unittest.TestCase):
         self.assertEqual(
             parse_outputs(json.dumps(objects)),
             [
-                Output(4, "speakers", "The speakers", True, False, False),
-                Output(5, "headset", "The headset", False, True, False),
+                Output(4, "speakers", "The speakers", True, False),
+                Output(5, "headset", "The headset", False, True),
             ],
         )
-
-    def test_only_the_active_speaker_counts_as_a_speaker(self):
-        outputs = [
-            sink(4, "analog", card=9, device=3),
-            sink(5, "hdmi", card=9, device=1),
-        ]
-        other_card = sound_card(8, device=3, port="speaker")
-        for port, expected in (("speaker", True), ("headphones", False)):
-            objects = [*outputs, other_card, sound_card(9, device=3, port=port)]
-            with self.subTest(port=port):
-                [analog, hdmi] = parse_outputs(json.dumps(objects))
-                self.assertEqual(analog.is_speaker, expected)
-                self.assertFalse(hdmi.is_speaker)
 
 
 class FindProblemTest(unittest.TestCase):

@@ -23,9 +23,6 @@ class Output:
     description: str
     muted: bool
     is_default: bool
-    # Only true if PipeWire is sure. Headphones can share an output with the laptop
-    # speakers, and USB and HDMI outputs do not say what is connected to them.
-    is_speaker: bool
 
 
 def list_outputs() -> list[Output]:
@@ -48,7 +45,6 @@ def parse_outputs(pw_dump: str) -> list[Output]:
     """Find the sound outputs in the text printed by `pw-dump`."""
     objects = json.loads(pw_dump)
     default_name = _default_output_name(objects)
-    speakers = _find_speakers(objects)
     outputs = []
     for item in objects:
         info = item.get("info") or {}
@@ -56,10 +52,6 @@ def parse_outputs(pw_dump: str) -> list[Output]:
         if properties.get("media.class") != "Audio/Sink":
             continue
         name = properties["node.name"]
-        card_and_device = (
-            properties.get("device.id"),
-            properties.get("card.profile.device"),
-        )
         levels = (info.get("params") or {}).get("Props") or []
         outputs.append(
             Output(
@@ -68,7 +60,6 @@ def parse_outputs(pw_dump: str) -> list[Output]:
                 description=properties.get("node.description") or name,
                 muted=any(level.get("mute") for level in levels),
                 is_default=name == default_name,
-                is_speaker=card_and_device in speakers,
             )
         )
     return outputs
@@ -82,14 +73,12 @@ def _default_output_name(objects: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def _find_speakers(objects: list[dict[str, Any]]) -> set[tuple[int, int]]:
-    """Return the sound card and its device number for each active speaker."""
-    return {
-        (item["id"], route["device"])
-        for item in objects
-        for route in ((item.get("info") or {}).get("params") or {}).get("Route") or []
-        if "speaker" in route.get("info", [])
-    }
+def check_output(output_name: str | None) -> str | None:
+    """Ask PipeWire whether the user would hear the alarm, and explain why not."""
+    try:
+        return find_problem(output_name, list_outputs())
+    except SoundError as exc:
+        return str(exc)
 
 
 def find_problem(output_name: str | None, outputs: list[Output]) -> str | None:

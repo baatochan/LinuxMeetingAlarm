@@ -18,3 +18,12 @@ def wait_until(condition, timeout=5.0):
         qt_app.processEvents()
         time.sleep(0.005)
     return condition()
+
+
+def close_windows():
+    """Hide every window that a test has left open."""
+    for window in qt_app.topLevelWidgets():
+        window.hide()
+    # Qt still has messages for these windows, and would crash if it delivered them
+    # after Python has deleted the windows.
+    qt_app.processEvents()

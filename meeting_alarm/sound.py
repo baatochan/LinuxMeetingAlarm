@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PyQt5.QtCore import QObject, QProcess, QTimer
 
-from .outputs import SoundError, find_problem, list_outputs
+from .outputs import check_output
 from .volume import AlarmVolume
 
 SOUNDS_DIR = Path(__file__).parent / "assets" / "sounds"
@@ -60,20 +60,14 @@ class LoopingSound(QObject):
 
     def _play_once(self) -> None:
         # A failure stays visible until the sound has really played again.
+        # Outputs can be unplugged or muted while the alarm rings, so this is checked
+        # again for every repeat.
         if not self._player_failed:
-            self._check_output()
+            self.problem = check_output(self._output_name)
         # pw-play uses the system default by itself if the target is not connected.
         target = ["--target", self._output_name] if self._output_name else []
         self._player.start("pw-play", [*target, str(self._file)])
         self._timeout.start()
-
-    def _check_output(self) -> None:
-        # Outputs can be unplugged or muted while the alarm rings, so this is checked
-        # again for every repeat.
-        try:
-            self.problem = find_problem(self._output_name, list_outputs())
-        except SoundError as exc:
-            self.problem = str(exc)
 
     def _on_finished(self, exit_code: int, exit_status: QProcess.ExitStatus) -> None:
         if not self._playing:

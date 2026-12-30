@@ -32,18 +32,21 @@ class AlarmVolumeTest(unittest.TestCase):
                 self.assertEqual(self.pipewire.volume, 70)
                 self.assertIsNone(self.store.load_volume())
 
-    def test_volume_is_left_alone_if_turned_off_or_without_a_chosen_output(self):
-        for volume in (self.create(percent=None), self.create(output_name=None)):
-            volume.apply()
-            self.assertEqual(self.pipewire.volume, 70)
+    def test_volume_is_left_alone_if_turned_off(self):
+        self.create(percent=None).apply()
+        self.assertEqual(self.pipewire.volume, 70)
 
-    def test_headphones_and_missing_speakers_are_never_changed(self):
-        for ports in (["headphones"], ["headset"], []):
-            self.pipewire.connect(*ports)
-            with self.subTest(ports=ports):
-                self.create().apply()
-                self.assertEqual(self.pipewire.volume, 70)
-                self.assertIsNone(self.store.load_volume())
+    def test_system_default_can_be_changed_too(self):
+        volume = self.create(output_name=None)
+        volume.apply()
+        self.assertEqual(self.pipewire.volume, 100)
+        volume.restore()
+        self.assertEqual(self.pipewire.volume, 70)
+
+    def test_default_that_replaces_a_missing_output_keeps_its_volume(self):
+        self.create(output_name="missing").apply()
+        self.assertEqual(self.pipewire.volume, 70)
+        self.assertIsNone(self.store.load_volume())
 
     def test_volume_chosen_during_the_alarm_is_kept(self):
         volume = self.create()
@@ -55,13 +58,13 @@ class AlarmVolumeTest(unittest.TestCase):
         volume.restore()
         self.assertEqual(self.pipewire.volume, 100)
 
-    def test_headphones_plugged_in_during_the_alarm_are_not_changed(self):
+    def test_output_that_was_disconnected_during_the_alarm_is_restored_later(self):
         volume = self.create()
         volume.apply()
-        self.pipewire.connect("headphones")
+        self.pipewire.disconnect()
         volume.restore()
         self.assertEqual(self.pipewire.volume, 100)
-        self.pipewire.connect("speaker")
+        self.pipewire.connect()
         volume.restore()
         self.assertEqual(self.pipewire.volume, 70)
 
@@ -98,7 +101,7 @@ class AlarmVolumeTest(unittest.TestCase):
 
     def test_changed_settings_after_a_crash_do_not_matter(self):
         self.create().apply()
-        self.create(output_name=None, percent=50).restore()
+        self.create(output_name="other", percent=50).restore()
         self.assertEqual(self.pipewire.volume, 70)
 
     def test_old_volume_is_saved_before_the_change(self):

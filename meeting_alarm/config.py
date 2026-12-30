@@ -3,9 +3,11 @@
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+from .json_file import write_json
 
 APP_DIR = "linux-meeting-alarm"
 
@@ -22,6 +24,7 @@ class Stage:
     minutes_before: int
 
 
+MAX_MINUTES_BEFORE = 24 * 60
 DEFAULT_STAGES: tuple[Stage, ...] = (Stage(True, 10), Stage(True, 2), Stage(True, 0))
 
 # Each one is a file in assets/sounds. The first one is the default.
@@ -50,22 +53,41 @@ def config_path() -> Path:
 def load_config() -> Config:
     """Read and check the config file."""
     path = config_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise ConfigError(f"{path} does not exist. See Setup in README.md.") from None
-    except (OSError, ValueError) as exc:
-        raise ConfigError(f"Cannot read {path}: {exc}") from exc
+    data = _read_config_file(path)
     try:
         return _parse_config(data)
     except ConfigError as exc:
         raise ConfigError(f"{exc} in {path}") from None
 
 
-def _parse_config(data: Any) -> Config:
-    if not isinstance(data, dict):
-        raise ConfigError("Expected a JSON object")
+def save_config(config: Config) -> None:
+    """Write the settings that can be changed in the settings window."""
+    path = config_path()
+    # Everything else in the file stays the way the user wrote it.
+    data = _read_config_file(path)
+    data["stages"] = [asdict(stage) for stage in config.stages]
+    data["sound_output"] = config.sound_output
+    data["alarm_sound"] = config.alarm_sound
+    data["alarm_volume"] = config.alarm_volume
+    try:
+        write_json(path, data)
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"Cannot write {path}: {exc}") from exc
 
+
+def _read_config_file(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ConfigError(f"{path} does not exist. See Setup in README.md.") from None
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"Cannot read {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"Expected a JSON object in {path}")
+    return data
+
+
+def _parse_config(data: dict[str, Any]) -> Config:
     calendar_client = data.get("calendar_client")
     if not isinstance(calendar_client, str) or not calendar_client:
         raise ConfigError('"calendar_client" is not set')
@@ -111,6 +133,9 @@ def _parse_stage(data: Any) -> Stage:
     minutes_before = data.get("minutes_before")
     if not isinstance(enabled, bool):
         raise ConfigError('"enabled" must be true or false for each of the "stages"')
-    if type(minutes_before) is not int or minutes_before < 0:
-        raise ConfigError('"minutes_before" must be 0 or more for each of the "stages"')
+    if type(minutes_before) is not int or not 0 <= minutes_before <= MAX_MINUTES_BEFORE:
+        raise ConfigError(
+            f'"minutes_before" must be from 0 to {MAX_MINUTES_BEFORE} '
+            'for each of the "stages"'
+        )
     return Stage(enabled, minutes_before)

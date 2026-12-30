@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QPushButton
@@ -19,12 +19,14 @@ from meeting_alarm.app import (
     run_app,
     run_test_alarm,
 )
-from meeting_alarm.config import Config
+from meeting_alarm.config import Config, Stage
 from meeting_alarm.rules import Choices, EventChoice
 from meeting_alarm.store import SavedCalendar, Store, StoreError
+from meeting_alarm.summary import TrayState
 
 from .examples import example_meeting
-from .qt import qt_app, wait_until
+from .pipewire import FakePipeWire
+from .qt import close_windows, qt_app, wait_until
 
 
 def meeting_starting_in(minutes, **changes):
@@ -35,10 +37,14 @@ def meeting_starting_in(minutes, **changes):
 
 class AlarmAppTest(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(close_windows)
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         self.store = Store(Path(temp_dir.name))
-        self.sound = self.patch("LoopingSound").return_value
+        self.pipewire = FakePipeWire(self)
+        self.sound_class = self.patch("LoopingSound")
+        self.sound = self.sound_class.return_value
+        self.sound.problem = None
         self.window = self.patch("AlarmWindow").return_value
         self.open_link = self.patch("open_link", return_value=True)
         self.app = self.create_app()
@@ -50,6 +56,10 @@ class AlarmAppTest(unittest.TestCase):
 
     def create_app(self):
         return AlarmApp(Config(calendar_client=Path("server.py")), self.store)
+
+    def react(self, reaction, alarm):
+        """Do the same as a click on one of the buttons in the alarm window."""
+        self.app._on_reaction(getattr(self.app, f"_on_{reaction}"), alarm)
 
     def ring_for(self, *meetings):
         """Let the app find the meetings, and return the alarm that it shows."""
@@ -73,7 +83,7 @@ class AlarmAppTest(unittest.TestCase):
     def test_got_it_silences_this_stage_only(self):
         meeting = meeting_starting_in(5)
         alarm = self.ring_for(meeting)
-        self.app._on_got_it(alarm)
+        self.react("got_it", alarm)
         self.assert_ringing(self.app, False)
         with patch("meeting_alarm.app.datetime") as clock:
             clock.now.return_value = meeting.start - timedelta(minutes=1)
@@ -81,7 +91,7 @@ class AlarmAppTest(unittest.TestCase):
 
     def test_join_opens_the_link_and_stops_all_stages(self):
         meeting = meeting_starting_in(5, join_url="https://example.com/join")
-        self.app._on_join(self.ring_for(meeting))
+        self.react("join", self.ring_for(meeting))
         self.open_link.assert_called_once_with("https://example.com/join")
         with patch("meeting_alarm.app.datetime") as clock:
             clock.now.return_value = meeting.start
@@ -91,11 +101,11 @@ class AlarmAppTest(unittest.TestCase):
         self.open_link.return_value = False
         alarm = self.ring_for(meeting_starting_in(5, join_url="https://example.com"))
         with self.assertLogs("meeting_alarm.app", "ERROR"):
-            self.app._on_join(alarm)
+            self.react("join", alarm)
         self.assert_ringing(self.app, True)
 
     def test_skip_is_saved(self):
-        self.app._on_skip(self.ring_for(meeting_starting_in(5)))
+        self.react("skip", self.ring_for(meeting_starting_in(5)))
         self.assert_ringing(self.app, False)
         self.assertEqual(
             self.store.load_choices(), Choices(events={"event-1": EventChoice.SKIP})
@@ -104,9 +114,8 @@ class AlarmAppTest(unittest.TestCase):
     def test_mute_series_also_beats_an_earlier_always_ring(self):
         self.store.save_choices(Choices(events={"event-1": EventChoice.ALWAYS_RING}))
         self.app = self.create_app()
-        self.app._on_mute_series(
-            self.ring_for(meeting_starting_in(5, series_id="series-1"))
-        )
+        alarm = self.ring_for(meeting_starting_in(5, series_id="series-1"))
+        self.react("mute_series", alarm)
         self.assert_ringing(self.app, False)
         self.assertEqual(self.store.load_choices(), Choices(muted_series={"series-1"}))
 
@@ -117,7 +126,7 @@ class AlarmAppTest(unittest.TestCase):
         self.assertEqual(alarm.meeting, first)
         self.assertEqual(self.window.show_alarm.call_args.args[2], 1)
 
-        self.app._on_got_it(alarm)
+        self.react("got_it", alarm)
         self.assertEqual(self.window.show_alarm.call_args.args[0].meeting, second)
         self.assertEqual(self.window.show_alarm.call_args.args[2], 0)
         self.sound.stop.assert_not_called()
@@ -125,14 +134,14 @@ class AlarmAppTest(unittest.TestCase):
     def test_restart_remembers_reactions_and_works_without_the_calendar(self):
         handled = meeting_starting_in(5, id="handled")
         waiting = meeting_starting_in(5, id="waiting")
-        self.app._on_got_it(self.ring_for(handled))
+        self.react("got_it", self.ring_for(handled))
         self.assert_ringing(self.create_app(), False)
         self.app._on_calendar_fetched([handled, waiting])
         self.assert_ringing(self.create_app(), True)
 
     def test_forgets_reactions_to_meetings_that_left_the_calendar(self):
-        self.app._on_got_it(self.ring_for(meeting_starting_in(5, id="old")))
-        self.app._on_got_it(self.ring_for(meeting_starting_in(5, id="new")))
+        self.react("got_it", self.ring_for(meeting_starting_in(5, id="old")))
+        self.react("got_it", self.ring_for(meeting_starting_in(5, id="new")))
         self.assertEqual(list(self.store.load_handled()), ["new"])
 
     def test_failed_saves_do_not_stop_the_app(self):
@@ -143,11 +152,24 @@ class AlarmAppTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
         with self.assertLogs("meeting_alarm.app", "WARNING"):
             first = self.ring_for(meeting_starting_in(5))
-            self.app._on_got_it(first)
+            self.react("got_it", first)
             self.assert_ringing(self.app, False)
             second = self.ring_for(meeting_starting_in(5, id="event-2"))
-            self.app._on_skip(second)
+            self.react("skip", second)
             self.assert_ringing(self.app, False)
+
+    def test_damaged_choices_are_kept_and_reported(self):
+        self.store.save_choices(Choices())
+        self.store._choices_file.write_text("damaged")
+        self.store._handled_file.write_text("damaged")
+        with self.assertLogs("meeting_alarm.app", "WARNING"):
+            self.app = self.create_app()
+        self.app._on_calendar_fetched([])
+        text = self.shown_state()[1]
+        self.assertIn("choices.json", text)
+        self.assertNotIn("handled.json", text)
+        kept = self.store._choices_file.with_name("choices.damaged.json")
+        self.assertEqual(kept.read_text(), "damaged")
 
     def test_damaged_files_do_not_stop_the_app(self):
         meeting = meeting_starting_in(5)
@@ -161,14 +183,160 @@ class AlarmAppTest(unittest.TestCase):
             app = self.create_app()
         self.assert_ringing(app, True)
 
+    def test_test_alarm_rings_until_any_reaction_and_is_never_saved(self):
+        self.app._start_test_alarm()
+        self.assert_ringing(self.app, True)
+        self.react("skip", self.window.show_alarm.call_args.args[0])
+        self.assert_ringing(self.app, False)
+        self.assertEqual(self.store.load_choices(), Choices())
+
+    def test_real_alarm_comes_before_a_test_alarm(self):
+        self.app._start_test_alarm()
+        alarm = self.ring_for(meeting_starting_in(5))
+        self.assertEqual(alarm.meeting.id, "event-1")
+        self.react("got_it", alarm)
+        self.assert_ringing(self.app, False)
+
+    def test_choices_from_the_list_are_saved_and_can_be_undone(self):
+        meeting = meeting_starting_in(5, series_id="series-1")
+        self.ring_for(meeting)
+        change_event = self.app._list.event_choice_changed.emit
+        mute_series = self.app._list.series_mute_changed.emit
+
+        change_event(meeting, EventChoice.SKIP)
+        self.assert_ringing(self.app, False)
+        self.assertEqual(
+            self.store.load_choices().events, {"event-1": EventChoice.SKIP}
+        )
+        change_event(meeting, None)
+        self.assert_ringing(self.app, True)
+        self.assertEqual(self.store.load_choices(), Choices())
+
+        mute_series(meeting, True)
+        self.assert_ringing(self.app, False)
+        self.assertEqual(self.store.load_choices().muted_series, {"series-1"})
+        change_event(meeting, EventChoice.ALWAYS_RING)
+        self.assert_ringing(self.app, True)
+        change_event(meeting, None)
+        mute_series(meeting, False)
+        self.assert_ringing(self.app, True)
+        self.assertEqual(self.store.load_choices(), Choices())
+
+    def test_new_settings_are_saved_and_used_at_once(self):
+        self.ring_for(meeting_starting_in(5))
+        save_config = self.patch("save_config")
+        off = tuple(Stage(False, 0) for _ in range(3))
+        config = Config(Path("server.py"), stages=off, alarm_sound="Oxygen")
+        self.app._settings.config_changed.emit(config)
+        save_config.assert_called_once_with(config)
+        self.assertEqual(self.sound_class.call_args.args[0], "Oxygen")
+        self.assert_ringing(self.app, False)
+
+    def test_old_sound_stops_before_the_new_one_is_created(self):
+        self.patch("save_config")
+        self.sound_class.side_effect = lambda *_: (
+            self.sound.stop.assert_called() or self.sound
+        )
+        self.app._settings.config_changed.emit(Config(Path("server.py")))
+        self.assertEqual(self.sound_class.call_count, 2)
+
+    def test_problem_of_the_sound_test_is_shown(self):
+        self.sound.problem = "Cannot be played."
+        self.app._settings._test_button.click()
+        self.assertEqual(self.app._settings._output_note.text(), "Cannot be played.")
+
+    def test_sound_test_gives_way_to_a_real_alarm(self):
+        button = self.app._settings._test_button
+        button.click()
+        self.sound.start.assert_called()
+        self.window.show_alarm.assert_not_called()
+        button.click()
+        self.sound.stop.assert_called()
+
+        button.click()
+        self.ring_for(meeting_starting_in(5))
+        self.assertFalse(button.isChecked())
+
+    def shown_state(self):
+        """Return the state and the text of the tray icon after a refresh."""
+        with patch.object(self.app._tray, "update") as update:
+            self.app.refresh()
+        return update.call_args.args
+
+    def test_tray_shows_the_next_meeting(self):
+        self.app._on_calendar_fetched([meeting_starting_in(12)])
+        state, text = self.shown_state()
+        self.assertEqual(state, TrayState.SOON)
+        self.assertIn("Example meeting", text)
+
+    def test_tray_reports_an_outdated_calendar(self):
+        with patch("meeting_alarm.app.datetime") as clock:
+            clock.now.return_value = datetime.now(UTC) - timedelta(hours=1)
+            self.app._on_calendar_fetched([])
+        with self.assertLogs("meeting_alarm.app", "WARNING"):
+            self.app._calendar.failed.emit("No network.")
+        state, text = self.shown_state()
+        self.assertEqual(state, TrayState.PROBLEM)
+        self.assertIn("No network.", text)
+
+        self.app._on_calendar_fetched([])
+        self.assertEqual(self.shown_state()[0], TrayState.NORMAL)
+
+    def test_saved_calendar_can_be_outdated_at_the_start(self):
+        read_at = datetime.now(UTC) - timedelta(hours=1)
+        self.store.save_calendar(SavedCalendar(read_at, []))
+        self.app = self.create_app()
+        self.assertEqual(self.shown_state()[0], TrayState.PROBLEM)
+
+    def test_list_shows_problems_and_that_alarms_are_off(self):
+        off = tuple(Stage(False, 0) for _ in range(3))
+        self.app._config = Config(Path("server.py"), stages=off)
+        with patch.object(self.app._list, "show_meetings") as show:
+            self.app.refresh()
+        first, second = show.call_args.args[2]
+        self.assertIn("turned off", first)
+        self.assertIn("has not been read", second)
+
+    def test_tray_reports_files_that_cannot_be_saved_until_it_works_again(self):
+        self.app._on_calendar_fetched([])
+        with (
+            patch.object(self.store, "save_calendar", side_effect=StoreError("full")),
+            self.assertLogs("meeting_alarm.app", "WARNING"),
+        ):
+            self.app._on_calendar_fetched([])
+        state, text = self.shown_state()
+        self.assertEqual(state, TrayState.PROBLEM)
+        self.assertIn("full", text)
+        self.app._on_calendar_fetched([])
+        self.assertEqual(self.shown_state()[0], TrayState.NORMAL)
+
+    def test_tray_reports_a_missing_output_until_it_is_connected(self):
+        self.app._on_calendar_fetched([])
+        self.app._config = Config(Path("server.py"), sound_output="other")
+        self.app._check_output()
+        self.assertIn("not connected", self.shown_state()[1])
+        self.app._config = Config(Path("server.py"), sound_output="speakers")
+        self.app._check_output()
+        self.assertEqual(self.shown_state()[0], TrayState.NORMAL)
+
+    def test_list_leaves_out_meetings_that_have_ended(self):
+        self.app._on_calendar_fetched(
+            [meeting_starting_in(-60, id="ended"), meeting_starting_in(-5, id="now")]
+        )
+        with patch.object(self.app._list, "show_meetings") as show:
+            self.app.refresh()
+        self.assertEqual([m.id for m in show.call_args.args[0]], ["now"])
+
 
 class WholeAppTest(unittest.TestCase):
     """Uses the real window, timers and calendar thread, but no sound or network."""
 
     def setUp(self):
+        self.addCleanup(close_windows)
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         self.store = Store(Path(temp_dir.name))
+        self.pipewire = FakePipeWire(self)
         self.patch("ui.alarm_window.IGNORE_CLICKS_SECONDS", 0)
         self.patch("app.TICK_INTERVAL_MS", 10)
         self.patch("calendar_poller.load_client")
@@ -192,12 +360,9 @@ class WholeAppTest(unittest.TestCase):
     def start_app(self, *meetings):
         self.fetch_meetings.return_value = list(meetings)
         app = AlarmApp(self.config, self.store)
-
-        def stop_app():
-            app.stop()
-            app._window.dismiss()
-
-        self.addCleanup(stop_app)
+        self.addCleanup(app.stop)
+        # Runs first, while the app still keeps its windows alive.
+        self.addCleanup(close_windows)
         app.start()
         self.assertTrue(wait_until(app._window.isVisible))
         return app
@@ -242,6 +407,21 @@ class WholeAppTest(unittest.TestCase):
         )
         self.assertEqual(app._window._warning.text(), "Speakers are muted.")
 
+    def test_tray_opens_everything(self):
+        app = self.start_app(meeting_starting_in(5))
+        self.click(app._window, "Got it")
+        app._tray.meetings_requested.emit()
+        self.assertTrue(app._list.isVisible())
+        app._tray.settings_requested.emit()
+        self.assertTrue(app._settings.isVisible())
+
+        app._tray.test_alarm_requested.emit()
+        self.assertTrue(app._window.isVisible())
+        self.assertFalse(app._list.isVisible(), "would swallow the first click")
+        self.click(app._window, "Join")
+        self.assertFalse(app._window.isVisible())
+        self.open_link.assert_not_called()
+
     def test_test_alarm_ends_with_any_button(self):
         self.patch("app.create_qt_app", return_value=qt_app)
         clicked = []
@@ -256,14 +436,67 @@ class WholeAppTest(unittest.TestCase):
         self.assertEqual(len(clicked), 1)
         self.sound_class.return_value.stop.assert_called_once()
 
-    def test_sound_stops_when_the_app_is_stopped(self):
-        self.fetch_meetings.return_value = [meeting_starting_in(5)]
-        self.patch("app.create_qt_app", return_value=qt_app)
+    def test_stopping_silences_and_closes_everything(self):
+        app = self.start_app(meeting_starting_in(5))
+        app._settings.show()
         sound = self.sound_class.return_value
-        sound.start.side_effect = qt_app.quit
-        self.assertEqual(run_app(self.config, self.store), 0)
+        sound.stop.reset_mock()
+        with patch.object(app._calendar, "stop") as stop_calendar:
+            app.stop()
         sound.stop.assert_called()
-        [w.dismiss() for w in qt_app.topLevelWidgets() if w.isVisible()]
+        stop_calendar.assert_called_once()
+        self.assertFalse(app._window.isVisible())
+        self.assertFalse(app._settings.isVisible())
+
+    def test_unfinished_setting_does_not_start_the_alarm_again_while_quitting(self):
+        self.patch("app.save_config")
+        app = self.start_app(meeting_starting_in(5))
+        app._settings.show()
+        _, minutes = app._settings._stage_inputs[0]
+        minutes.lineEdit().setText("45")
+        sound = self.sound_class.return_value
+        sound.reset_mock()
+        # The offscreen platform does not move the focus, which is what applies it.
+        with patch.object(app._settings, "hide", side_effect=minutes.interpretText):
+            app.stop()
+        self.assertEqual(app._config.stages[0].minutes_before, 45)
+        self.assertEqual(sound.mock_calls[-1], call.stop())
+        self.assertFalse(app._window.isVisible())
+        self.assertFalse(app._tray._icon.isVisible())
+
+    def test_app_starts_runs_and_stops(self):
+        create_qt_app = self.patch("app.create_qt_app")
+        create_qt_app.return_value.exec.return_value = 3
+        app_class = self.patch("app.AlarmApp")
+        self.assertEqual(run_app(self.config, self.store), 3)
+        app_class.assert_called_once_with(self.config, self.store)
+        self.assertEqual(app_class.return_value.mock_calls, [call.start(), call.stop()])
+
+    def test_quit_in_the_tray_menu(self):
+        quit_app = self.patch("app.quit_soon")
+        app = self.start_app(meeting_starting_in(5))
+        app._tray.quit_requested.emit()
+        quit_app.assert_called_once()
+
+    def test_output_is_checked_at_the_start(self):
+        self.pipewire.disconnect()
+        app = self.start_app(meeting_starting_in(5))
+        self.assertIn("sound", app._problems)
+
+    def test_output_is_checked_regularly(self):
+        self.patch("app.OUTPUT_CHECK_INTERVAL_MS", 10)
+        self.pipewire.disconnect()
+        app = self.start_app(meeting_starting_in(5))
+        self.assertTrue(wait_until(lambda: "sound" in app._problems))
+        self.pipewire.connect()
+        self.assertTrue(wait_until(lambda: "sound" not in app._problems))
+
+    def test_output_is_checked_when_the_settings_change(self):
+        self.patch("app.save_config")
+        app = self.start_app(meeting_starting_in(5))
+        self.assertNotIn("sound", app._problems)
+        app._settings.config_changed.emit(Config(Path("x"), sound_output="other"))
+        self.assertIn("sound", app._problems)
 
 
 class UnexpectedErrorTest(unittest.TestCase):

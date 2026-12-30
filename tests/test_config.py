@@ -8,10 +8,12 @@ from unittest.mock import patch
 
 from meeting_alarm.config import (
     DEFAULT_STAGES,
+    Config,
     ConfigError,
     Stage,
     config_path,
     load_config,
+    save_config,
 )
 
 
@@ -77,6 +79,7 @@ class LoadConfigTest(unittest.TestCase):
             [],
             {"enabled": 1, "minutes_before": 5},
             {"enabled": True, "minutes_before": -1},
+            {"enabled": True, "minutes_before": 24 * 60 + 1},
             {"enabled": True, "minutes_before": "5"},
             {"enabled": True, "minutes_before": True},
         )
@@ -116,6 +119,36 @@ class LoadConfigTest(unittest.TestCase):
             self.write_setting(name, value)
             with self.subTest(name=name, value=value), self.assertRaises(ConfigError):
                 load_config()
+
+    def test_saved_settings_can_be_loaded_again(self):
+        self.write_config('{"calendar_client": "~/server.py", "other": [1]}')
+        config = Config(
+            calendar_client=Path.home() / "server.py",
+            stages=(Stage(False, 30), Stage(True, 5), Stage(True, 0)),
+            sound_output="speakers",
+            alarm_sound="Oxygen",
+            alarm_volume=None,
+        )
+        save_config(config)
+        self.assertEqual(load_config(), config)
+
+    def test_saving_keeps_everything_else_in_the_file(self):
+        self.write_config('{"calendar_client": "~/server.py", "other": [1]}')
+        save_config(Config(calendar_client=Path("/changed")))
+        saved = json.loads(config_path().read_text())
+        self.assertEqual(saved["calendar_client"], "~/server.py")
+        self.assertEqual(saved["other"], [1])
+
+    def test_failed_save_is_reported(self):
+        config = Config(calendar_client=Path("server.py"))
+        with self.assertRaises(ConfigError):
+            save_config(config)
+        self.write_config("{}")
+        with (
+            patch("meeting_alarm.config.write_json", side_effect=OSError("full")),
+            self.assertRaises(ConfigError),
+        ):
+            save_config(config)
 
     def test_missing_file(self):
         with self.assertRaises(ConfigError):

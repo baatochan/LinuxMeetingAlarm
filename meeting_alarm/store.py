@@ -3,13 +3,13 @@
 
 import json
 import os
-import tempfile
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .config import APP_DIR
+from .json_file import write_json
 from .meeting import Meeting
 from .rules import Choices, EventChoice
 from .scheduler import Handled
@@ -94,6 +94,15 @@ class Store:
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             raise StoreError(f"Invalid data in {self._choices_file}: {exc!r}") from exc
 
+    def set_aside_choices(self) -> None:
+        """Rename a damaged file, so that the next save does not destroy it."""
+        try:
+            self._choices_file.replace(
+                self._choices_file.with_name("choices.damaged.json")
+            )
+        except OSError as exc:
+            raise StoreError(f"Cannot rename {self._choices_file}: {exc}") from exc
+
     def save_handled(self, handled: dict[str, Handled]) -> None:
         """Replace the saved reactions to alarms."""
         data = {
@@ -171,17 +180,7 @@ def _read_json(path: Path) -> Any:
 
 
 def _write_json(path: Path, data: Any) -> None:
-    # Writing to a temporary file first means a crash can never leave a half-written
-    # file. mkstemp also makes it private, which matters for real meeting titles.
     try:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        descriptor, temp_name = tempfile.mkstemp(dir=path.parent)
-        temp_file = Path(temp_name)
-        try:
-            with open(descriptor, "w", encoding="utf-8") as file:
-                json.dump(data, file, ensure_ascii=False, indent=2)
-            temp_file.replace(path)
-        finally:
-            temp_file.unlink(missing_ok=True)
+        write_json(path, data)
     except (OSError, ValueError) as exc:
         raise StoreError(f"Cannot write {path}: {exc}") from exc

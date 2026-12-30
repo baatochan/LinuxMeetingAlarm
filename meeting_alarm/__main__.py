@@ -4,12 +4,12 @@
 import argparse
 import logging
 import sys
-from datetime import UTC, date, datetime
-from itertools import groupby
+from datetime import UTC, datetime
 
 from .app import run_app, run_test_alarm
 from .calendar_source import CalendarError, fetch_meetings, load_client
 from .config import DEFAULT_STAGES, ConfigError, load_config
+from .display import group_by_day, time_range
 from .meeting import Meeting
 from .rules import Choices, decide
 from .store import SavedCalendar, Store, StoreError, state_dir
@@ -85,25 +85,14 @@ def format_meetings(meetings: list[Meeting], choices: Choices) -> str:
     if not meetings:
         return "No meetings."
     days = []
-    for day, day_meetings in groupby(sorted(meetings, key=_local_day), key=_local_day):
+    for day, day_meetings in group_by_day(meetings):
         lines = [_format_meeting(meeting, choices) for meeting in day_meetings]
         days.append("\n".join([f"{day:%A %d %B}", *lines]))
     return "\n\n".join(days)
 
 
-def _local_day(meeting: Meeting) -> date:
-    # All-day events are dates stored as midnight UTC. Converting them to local time
-    # would move them to the previous day west of UTC.
-    if meeting.all_day:
-        return meeting.start.date()
-    return meeting.start.astimezone().date()
-
-
 def _format_meeting(meeting: Meeting, choices: Choices) -> str:
-    if meeting.all_day:
-        time = "all day"
-    else:
-        time = f"{meeting.start.astimezone():%H:%M}-{meeting.end.astimezone():%H:%M}"
+    time = time_range(meeting)
     decision = decide(meeting, choices)
     details = [decision.reason]
     if meeting.series_id:

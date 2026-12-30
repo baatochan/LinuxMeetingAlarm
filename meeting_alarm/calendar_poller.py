@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from PyQt5.QtCore import QObject, QTimer, pyqtSignal
+from PyQt5.QtCore import QObject, QTimer, pyqtBoundSignal, pyqtSignal
 
 from .calendar_source import CalendarError, fetch_meetings, load_client
 
@@ -24,6 +24,7 @@ class CalendarPoller(QObject):
         self._client_path = client_path
         self._client: Any = None
         self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_INTERVAL_MS)
         self._timer.timeout.connect(self._poll)
@@ -32,6 +33,12 @@ class CalendarPoller(QObject):
         """Read the calendar now, and then regularly."""
         self._timer.start()
         self._poll()
+
+    def stop(self) -> None:
+        """Stop reading, and ignore an answer that is still on its way."""
+        self._timer.stop()
+        with self._lock:
+            self._thread = None
 
     def _poll(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -48,8 +55,14 @@ class CalendarPoller(QObject):
                 self._client = load_client(self._client_path)
             meetings = fetch_meetings(self._client, datetime.now(UTC))
         except CalendarError as exc:
-            self.failed.emit(str(exc))
-            return
-        # An answer that comes after a newer request was sent may be outdated.
-        if threading.current_thread() is self._thread:
-            self.fetched.emit(meetings)
+            self._report(self.failed, str(exc))
+        else:
+            self._report(self.fetched, meetings)
+
+    def _report(self, signal: pyqtBoundSignal, result: object) -> None:
+        # After a newer request, this result may be outdated. After a stop, Qt may
+        # already be shutting down, and using it then could crash the app. The lock
+        # makes sure that a stop cannot happen between the check and the signal.
+        with self._lock:
+            if threading.current_thread() is self._thread:
+                signal.emit(result)

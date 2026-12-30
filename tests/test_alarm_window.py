@@ -4,9 +4,9 @@ from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import patch
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QPoint, Qt
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QLabel, QPushButton
+from PyQt5.QtWidgets import QApplication, QLabel, QMenu, QPushButton
 
 from meeting_alarm.scheduler import Alarm
 from meeting_alarm.ui.alarm_window import (
@@ -17,7 +17,7 @@ from meeting_alarm.ui.alarm_window import (
 )
 
 from .examples import NOW, example_meeting
-from .qt import qt_app  # noqa: F401  (windows need the Qt application)
+from .qt import close_windows
 
 ALARM = Alarm(
     example_meeting(series_id="series-1", join_url="https://example.com/join"),
@@ -47,7 +47,7 @@ class CountdownTest(unittest.TestCase):
 class AlarmWindowTest(unittest.TestCase):
     def setUp(self):
         self.window = AlarmWindow()
-        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(close_windows)
         self.reactions = []
         for name in ("got_it", "join", "skip", "mute_series"):
             signal = getattr(self.window, name)
@@ -150,6 +150,16 @@ class AlarmWindowTest(unittest.TestCase):
             self.show_alarm(replace(ALARM, stage_index=1))
             self.click("Got it")
             self.assertEqual(len(self.reactions), 1)
+
+    def test_new_alarm_closes_open_menus(self):
+        self.show_alarm()
+        menu = QMenu()
+        menu.addAction("Example")
+        menu.popup(QPoint(0, 0))
+        self.show_alarm()
+        self.assertIs(QApplication.activePopupWidget(), menu)
+        self.show_alarm(replace(ALARM, stage_index=1))
+        self.assertFalse(menu.isVisible())
 
     def test_dismiss_hides_the_window(self):
         self.show_alarm()

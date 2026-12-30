@@ -21,7 +21,7 @@ class CalendarPollerTest(unittest.TestCase):
         self.failed = []
         self.poller.fetched.connect(self.fetched.append)
         self.poller.failed.connect(self.failed.append)
-        self.addCleanup(self.poller._timer.stop)
+        self.addCleanup(self.poller.stop)
 
     def patch(self, name):
         patcher = patch(f"meeting_alarm.calendar_poller.{name}")
@@ -41,6 +41,16 @@ class CalendarPollerTest(unittest.TestCase):
         self.poller.start()
         self.assertTrue(wait_until(lambda: self.fetched))
         self.assertEqual(self.failed, ["offline"])
+
+    def test_answer_after_a_stop_is_ignored(self):
+        answer = threading.Event()
+        self.fetch_meetings.side_effect = lambda *_: answer.wait(5) and []
+        self.poller.start()
+        thread = self.poller._thread
+        self.poller.stop()
+        answer.set()
+        thread.join(5)
+        self.assertFalse(wait_until(lambda: self.fetched, timeout=0.05))
 
     def test_stuck_request_is_replaced_and_its_late_answer_ignored(self):
         late_answer = threading.Event()

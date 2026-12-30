@@ -62,7 +62,7 @@ A settings window, opened from the tray icon. Changes apply without a restart.
   - If the chosen device is not connected, keep the choice, play on the system default and show a warning.
   - A test button plays the alarm sound on the selected device.
 - **Alarm sound:** a choice of several included sounds.
-- **Alarm volume:** the speaker volume while an alarm rings, 100% by default, or "Leave my volume alone". The old volume comes back afterwards, also after a crash. This only applies to built-in speakers chosen as the sound output. The system default, headphones, and USB and HDMI outputs are left alone, because a sudden loud alarm could hurt someone who is wearing headphones.
+- **Alarm volume:** the volume of the chosen output while an alarm rings, 100% by default, or unchanged. The old volume comes back afterwards, also after a crash. If the chosen output is not connected and the alarm plays on the system default instead, that keeps its own volume.
 - **Phone ringing:** on/off, off by default, with a choice of paired KDE Connect devices.
   - Store the device ID and show the device name. Show which devices are currently reachable.
   - A test button rings the selected phone.
@@ -90,7 +90,7 @@ Toolkit: PyQt5 (system package). Sound is played with `pw-play`, because it can 
 
 **Tray icon**
 
-- The icon shows the state: normal, meeting soon, alarms off, or problem. The tooltip shows the next meeting.
+- The icon shows the state: normal, meeting soon, alarms off, or problem. The tooltip shows the next meeting, or that all alarms are off, and any problems, such as an outdated calendar, a missing or muted sound output, or a file that cannot be saved.
 - Left click opens a small window with meetings grouped by day. Each has a status (Rings, Skipped, Muted or Silent) and a menu to change it.
 - Right click opens a menu with Settings, Test alarm and Quit.
 

@@ -42,6 +42,15 @@ class StoreTest(unittest.TestCase):
         self.store.save_handled(handled)
         self.assertEqual(self.store.load_handled(), handled)
 
+    def test_damaged_choices_survive_the_next_save(self):
+        self.directory.mkdir()
+        (self.directory / "choices.json").write_text("damaged")
+        self.store.set_aside_choices()
+        self.store.save_choices(Choices())
+        kept = self.directory / "choices.damaged.json"
+        self.assertEqual(kept.read_text(), "damaged")
+        self.assertEqual(self.store.load_choices(), Choices())
+
     def test_volume_can_be_saved_and_cleared(self):
         volume = SavedVolume("speakers", before_alarm=70, during_alarm=100)
         self.store.save_volume(volume)
@@ -102,7 +111,7 @@ class StoreTest(unittest.TestCase):
             raise OSError("disk full")
 
         with (
-            patch("meeting_alarm.store.json.dump", write_half),
+            patch("meeting_alarm.json_file.json.dump", write_half),
             self.assertRaises(StoreError),
         ):
             self.store.save_choices(Choices())
