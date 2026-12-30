@@ -103,7 +103,7 @@ Toolkit: PyQt5 (system package). Sound is played with `pw-play`, because it can 
 
 ## Reliability
 
-- systemd user service: starts at login, restarts on crash, single instance.
+- systemd user service: starts at login, restarts on crash with a notification, single instance. After 5 crashes in 10 minutes it gives up.
 - Clear warning if the calendar data is stale or the phone ring fails. Never fail silently.
 - Known limit: the PC must be awake.
 

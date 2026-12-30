@@ -2,14 +2,14 @@
 
 A meeting alarm for Linux that is hard to ignore: full-screen alerts and a looping sound before Microsoft Teams meetings, based on your Outlook calendar.
 
-**Status:** in development. Everything works, but it has to be started by hand. Call detection has not been tested in a real Teams call yet. See [SPEC.md](SPEC.md) for the planned scope.
+**Status:** in development. Everything works, but call detection has not been tested in a real Teams call yet. See [SPEC.md](SPEC.md) for the planned scope.
 
 ## Setup
 
 1. Install the required system packages. On Ubuntu:
 
    ```sh
-   sudo apt install python3-pyqt5 libqt5svg5 python3-pydbus pipewire-bin wireplumber
+   sudo apt install python3-pyqt5 libqt5svg5 python3-pydbus pipewire-bin wireplumber libnotify-bin
    ```
 
 2. Set up [LinuxEntraOutlookCalendarMCP](https://github.com/baatochan/LinuxEntraOutlookCalendarMCP), which provides access to the calendar.
@@ -46,7 +46,15 @@ A meeting alarm for Linux that is hard to ignore: full-screen alerts and a loopi
 
 Run these from the repository folder, with the system Python.
 
-Start the app, until it is stopped with Ctrl+C or "Quit" in the tray menu:
+Start the app now and at every login:
+
+```sh
+/usr/bin/python3 -m meeting_alarm autostart on
+```
+
+`autostart off` undoes this. The app is started again after a crash, with a notification, but stays off after 5 crashes in 10 minutes. "Quit" in the tray menu stops it until the next login. To start it again earlier, in both cases, quit any other copy and run `autostart on` again. If you move the repository folder, run `autostart on` again. The messages of the app are in `journalctl --user -u linux-meeting-alarm`.
+
+Or start it by hand, until it is stopped with Ctrl+C or "Quit":
 
 ```sh
 /usr/bin/python3 -m meeting_alarm run

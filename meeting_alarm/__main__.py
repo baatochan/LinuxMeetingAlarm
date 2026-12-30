@@ -7,12 +7,14 @@ import sys
 from datetime import UTC, datetime
 
 from .app import run_app, run_test_alarm
+from .autostart import CANNOT_START, AutostartError, turn_off, turn_on
 from .calendar_source import CalendarError, fetch_meetings, load_client
 from .config import ConfigError, load_config
 from .display import group_by_day, time_range
 from .meeting import Meeting
 from .rules import Choices, decide
 from .scheduler import LAST_ALARM_INDEX
+from .single_instance import AlreadyRunningError, is_running, single_instance
 from .store import SavedCalendar, Store, StoreError, state_dir
 
 
@@ -30,19 +32,53 @@ def main() -> int:
         default=1,
         help="which of the alarms to show, 4 is the last alarm (default: 1)",
     )
+    autostart_command = commands.add_parser("autostart", help="start the app at login")
+    autostart_command.add_argument("state", choices=("on", "off"))
     args = parser.parse_args()
     logging.basicConfig(format="%(levelname)s: %(message)s")
 
     store = Store(state_dir())
     try:
         if args.command == "run":
-            return run_app(load_config(), store)
+            return run_single_instance(store)
+        if args.command == "autostart":
+            return set_autostart(args.state == "on")
         if args.command == "test-alarm":
             return run_test_alarm(load_config(), store, stage_index=args.stage - 1)
         list_meetings(store, datetime.now(UTC))
-    except (ConfigError, StoreError) as exc:
+    except (AutostartError, ConfigError, StoreError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    return 0
+
+
+def run_single_instance(store: Store) -> int:
+    """Run the app, unless it is already running or not set up."""
+    try:
+        with single_instance(state_dir()):
+            return run_app(load_config(), store)
+    except (AlreadyRunningError, ConfigError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return CANNOT_START
+
+
+def set_autostart(enabled: bool) -> int:
+    """Turn starting at login on or off."""
+    if not enabled:
+        turn_off()
+        print("Meeting Alarm does not start at login any more.")
+        if is_running(state_dir()):
+            print("A copy that was started by hand is still running.")
+        return 0
+    # Checked here, because nobody sees the error messages of a service.
+    load_config()
+    if is_running(state_dir()):
+        print(
+            "Error: Meeting Alarm is already running. Quit it first.", file=sys.stderr
+        )
+        return 1
+    turn_on()
+    print("Meeting Alarm was started, and starts at every login.")
     return 0
 
 

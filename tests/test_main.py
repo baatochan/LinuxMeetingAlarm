@@ -10,10 +10,12 @@ from pathlib import Path
 from unittest.mock import ANY, patch
 
 from meeting_alarm.__main__ import format_meetings, list_meetings, main
+from meeting_alarm.autostart import AutostartError
 from meeting_alarm.calendar_source import CalendarError
 from meeting_alarm.config import ConfigError
 from meeting_alarm.rules import Choices
-from meeting_alarm.store import SavedCalendar, Store, StoreError
+from meeting_alarm.single_instance import single_instance
+from meeting_alarm.store import SavedCalendar, Store, StoreError, state_dir
 
 from .examples import NOW, example_meeting
 
@@ -135,14 +137,72 @@ class MainTest(unittest.TestCase):
         self.assertEqual(result, (1, "Error: damaged\n"))
 
     def test_alarms_need_a_config(self):
-        for command in ("run", "test-alarm"):
+        for command, exit_code in (("run", 2), ("test-alarm", 1)):
             with (
                 self.subTest(command=command),
                 patch(
                     "meeting_alarm.__main__.load_config", side_effect=ConfigError("x")
                 ),
             ):
-                self.assertEqual(self.run_main(command), (1, "Error: x\n"))
+                self.assertEqual(self.run_main(command), (exit_code, "Error: x\n"))
+
+    def test_app_runs_only_once(self):
+        with (
+            single_instance(state_dir()),
+            patch("meeting_alarm.__main__.run_app") as run_app,
+        ):
+            exit_code, errors = self.run_main("run")
+        self.assertEqual(exit_code, 2)
+        self.assertIn("already running", errors)
+        run_app.assert_not_called()
+
+    def test_run_returns_the_exit_code_of_the_app(self):
+        with (
+            patch("meeting_alarm.__main__.load_config"),
+            patch("meeting_alarm.__main__.run_app", return_value=1),
+        ):
+            self.assertEqual(self.run_main("run"), (1, ""))
+
+    def run_autostart(self, state, **turn_on_result):
+        """Return the exit code, the errors, and which functions were called."""
+        with (
+            patch("meeting_alarm.__main__.load_config"),
+            patch("meeting_alarm.__main__.turn_on", **turn_on_result) as turn_on,
+            patch("meeting_alarm.__main__.turn_off") as turn_off,
+            redirect_stdout(io.StringIO()),
+        ):
+            result = self.run_main("autostart", state)
+        return *result, turn_on.called, turn_off.called
+
+    def test_autostart(self):
+        self.assertEqual(self.run_autostart("on"), (0, "", True, False))
+        self.assertEqual(self.run_autostart("off"), (0, "", False, True))
+
+    def test_turning_autostart_off_mentions_a_copy_that_still_runs(self):
+        for running in (False, True):
+            with (
+                self.subTest(running=running),
+                patch("meeting_alarm.__main__.turn_off"),
+                patch("meeting_alarm.__main__.is_running", return_value=running),
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                self.assertEqual(self.run_main("autostart", "off"), (0, ""))
+                self.assertEqual("still running" in output.getvalue(), running)
+
+    def test_autostart_needs_a_config_and_no_running_app(self):
+        with single_instance(state_dir()):
+            exit_code, errors, turned_on, _ = self.run_autostart("on")
+        self.assertEqual((exit_code, turned_on), (1, False))
+        self.assertIn("Quit it first", errors)
+        with patch("meeting_alarm.__main__.turn_on") as turn_on:
+            exit_code, errors = self.run_main("autostart", "on")
+        self.assertEqual(exit_code, 1)
+        self.assertIn("does not exist", errors)
+        turn_on.assert_not_called()
+
+    def test_failed_autostart_is_reported(self):
+        result = self.run_autostart("on", side_effect=AutostartError("x"))
+        self.assertEqual(result, (1, "Error: x\n", True, False))
 
     def test_stage_numbers_start_at_one(self):
         with (
