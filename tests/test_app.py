@@ -279,16 +279,21 @@ class AlarmAppTest(unittest.TestCase):
         self.react("join", self.window.show_alarm.call_args.args[0])
         self.assertIsNone(self.refresh_at(last_alarm_at + timedelta(seconds=1), False))
 
-    def test_joined_meeting_stays_silent_if_it_takes_longer(self):
-        meeting = meeting_starting_in(5, join_url="https://example.com/join")
-        self.app._config = Config(Path("server.py"), last_alarm=LastAlarm(True, 40))
-        self.app._on_calendar_fetched([meeting])
-        self.refresh_at(meeting.start, False)
-        self.assertIsNone(self.refresh_at(meeting.start + timedelta(seconds=1), True))
-        longer = replace(meeting, end=meeting.start + timedelta(hours=1))
-        self.app._on_calendar_fetched([longer])
-        moment = meeting.start + timedelta(minutes=40)
-        self.assertIsNone(self.refresh_at(moment, False))
+    def test_last_alarm_rings_if_the_user_did_not_stay_in_the_call(self):
+        for stays in (True, False):
+            self.store.save_handled({})
+            self.app = self.create_app()
+            meeting = meeting_starting_in(5, join_url="https://example.com/join")
+            self.app._on_calendar_fetched([meeting])
+            self.assertEqual(self.refresh_at(meeting.start, False), "event-1")
+            for second in range(1, 118):
+                moment = meeting.start + timedelta(seconds=second)
+                self.assertIsNone(self.refresh_at(moment, stays or second < 10))
+            for second in range(118, 130):
+                moment = meeting.start + timedelta(seconds=second)
+                ringing = self.refresh_at(moment, stays)
+            with self.subTest(stays=stays):
+                self.assertEqual(ringing, None if stays else "event-1")
 
     def test_older_call_still_counts_just_before_the_meeting_ends(self):
         meeting = meeting_starting_in(5, join_url="https://example.com/join")

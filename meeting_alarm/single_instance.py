@@ -24,6 +24,8 @@ def single_instance(directory: Path) -> Iterator[None]:
         lock_file = open(directory / "lock", "w", encoding="utf-8")  # noqa: SIM115
         fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
+        if lock_file:
+            lock_file.close()
         raise AlreadyRunningError("Meeting Alarm is already running.") from None
     except OSError as exc:
         # Ringing twice is better than not at all.

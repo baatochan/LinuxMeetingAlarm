@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import QApplication
 
 from .calendar_poller import CalendarPoller
 from .calls import CallDetector
-from .config import MAX_MINUTES_AFTER, Config, ConfigError, save_config
+from .config import Config, ConfigError, save_config
 from .meeting import Meeting
 from .outputs import check_output
 from .phone import PhoneRinger
@@ -43,8 +43,6 @@ OUTPUT_CHECK_INTERVAL_MS = 60 * 1000
 # Looking for a call starts this long before it matters, to see whether the user is
 # still in the previous meeting.
 CALL_CHECK_LEAD = timedelta(seconds=5)
-# No alarm can ring later than this after the start, whatever the settings are.
-LATEST_ALARM = timedelta(minutes=MAX_MINUTES_AFTER)
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +173,9 @@ class AlarmApp(QObject):
                 alarm.rings_at <= now and meeting.id not in ringing_despite_call
             )
             if joined_since_start or last_alarm_cancelled:
-                self._mark_handled(meeting, until=meeting.start + LATEST_ALARM)
+                # Not for longer, because the user may only have opened the page for
+                # joining. The last alarm checks again whether there is a call.
+                self._mark_handled(meeting, until=now)
         return True
 
     def _create_windows(self) -> None:

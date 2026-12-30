@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import json
 import unittest
 from datetime import timedelta
 
@@ -24,6 +25,12 @@ class IsInCallTest(unittest.TestCase):
             self.pipewire.set_objects([{"id": 1}, sink(4, "speakers"), *streams])
             with self.subTest(name):
                 self.assertEqual(is_in_call(), expected)
+
+    def test_microphone_that_was_closed_during_the_check_is_no_call(self):
+        first = json.dumps([stream("msedge")])
+        closed = json.dumps([{"id": 7, "info": None}])
+        self.pipewire.add_command("pw-dump", f"echo '{first}'; echo '{closed}'")
+        self.assertFalse(is_in_call())
 
     def test_unusual_objects_are_ignored(self):
         self.pipewire.set_objects([{"info": [1]}, {"info": {"props": [1]}}])

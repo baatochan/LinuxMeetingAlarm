@@ -23,11 +23,28 @@ def read_objects() -> list[dict[str, Any]]:
             text=True,
             timeout=PW_DUMP_TIMEOUT_SECONDS,
         )
-        objects = json.loads(result.stdout)
+        return parse_objects(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise PipeWireError(f"Cannot ask PipeWire: {exc!r}") from exc
-    if not isinstance(objects, list) or not all(isinstance(o, dict) for o in objects):
-        raise PipeWireError("Unexpected answer from pw-dump")
+
+
+def parse_objects(pw_dump: str) -> list[dict[str, Any]]:
+    """Read the text printed by `pw-dump`.
+
+    If something changes in the meantime, `pw-dump` prints more lists after the first
+    one, with the new state of the changed objects.
+    """
+    decoder = json.JSONDecoder()
+    objects: list[dict[str, Any]] = []
+    rest = pw_dump.strip()
+    while rest:
+        update, end = decoder.raw_decode(rest)
+        rest = rest[end:].lstrip()
+        if not isinstance(update, list) or not all(isinstance(o, dict) for o in update):
+            raise ValueError("expected a list of objects")
+        changed_ids = {item.get("id") for item in update}
+        objects = [item for item in objects if item.get("id") not in changed_ids]
+        objects += update
     return objects
 
 

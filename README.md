@@ -2,7 +2,7 @@
 
 A meeting alarm for Linux that is hard to ignore: full-screen alerts and a looping sound before Microsoft Teams meetings, based on your Outlook calendar.
 
-**Status:** in development. Everything works, but call detection has not been tested in a real Teams call yet. See [SPEC.md](SPEC.md) for the planned scope.
+See [SPEC.md](SPEC.md) for the exact behaviour.
 
 ## Setup
 
@@ -65,7 +65,7 @@ The tray icon shows the state of the app: a blue bell is normal, an orange one m
 - **Left click:** the meetings of the next 7 days, with a menu for each one to skip it, always ring, or mute its series.
 - **Right click:** settings, test alarm and quit.
 
-An alarm also stops when you join a call after the meeting has started. The app notices this when Microsoft Edge starts using a microphone, so it only works for Teams in Edge. A call that was already running when the meeting starts does not count, because it is probably your previous meeting taking longer. So if you join early, use "Join" in the alarm window, or the alarm at the start still rings. If several meetings have started, joining a call stops the alarms of all of them.
+An alarm also stops when you join a call after the meeting has started. The app notices this when Microsoft Edge starts using a microphone, so it only works for Teams in Edge. The page where you choose your microphone before joining already counts, but if you do not really join, the last alarm still rings. A call that was already running when the meeting starts does not count, because it is probably your previous meeting taking longer. So if you join early, use "Join" in the alarm window, or the alarm at the start still rings. If several meetings have started, joining a call stops the alarms of all of them.
 
 If you are not in any call 2 minutes after the start, a last alarm rings, even if you clicked "Got it" or "Join" before. It only rings for meetings with a link that are still running, so not at all if its time is longer than the meeting.
 
