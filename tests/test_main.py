@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: MIT
+import io
+import os
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+from meeting_alarm.__main__ import format_meetings, list_meetings, main
+from meeting_alarm.calendar_source import CalendarError
+from meeting_alarm.config import ConfigError
+from meeting_alarm.rules import Choices
+from meeting_alarm.store import SavedCalendar, Store, StoreError
+
+from .examples import NOW, example_meeting
+
+
+class FormatMeetingsTest(unittest.TestCase):
+    def use_timezone(self, name):
+        environment = patch.dict(os.environ, {"TZ": name})
+        environment.start()
+        # Cleanups run last to first, so the timezone is reloaded after the restore.
+        self.addCleanup(time.tzset)
+        self.addCleanup(environment.stop)
+        time.tzset()
+
+    def test_times_are_local_and_grouped_by_day(self):
+        self.use_timezone("Europe/Warsaw")
+        first = example_meeting(title="First", series_id="series-1")
+        second = example_meeting(
+            title="Second",
+            start=first.start + timedelta(days=1),
+            end=first.end + timedelta(days=1),
+            show_as="free",
+        )
+        self.assertEqual(
+            format_meetings([first, second], Choices()),
+            "Monday 07 January\n"
+            "  10:00-11:00  Rings    First  (busy, recurring)\n"
+            "\n"
+            "Tuesday 08 January\n"
+            "  10:00-11:00  Silent   Second  (free)",
+        )
+
+    def test_all_day_event_keeps_its_date_west_of_utc(self):
+        self.use_timezone("America/New_York")
+        midnight = datetime(2030, 1, 7, tzinfo=UTC)
+        holiday = example_meeting(
+            start=midnight, end=midnight + timedelta(days=1), all_day=True
+        )
+        self.assertIn("Monday 07 January", format_meetings([holiday], Choices()))
+
+    def test_each_day_has_one_heading_west_of_utc(self):
+        self.use_timezone("America/New_York")
+        midnight = datetime(2030, 1, 8, tzinfo=UTC)
+        holiday = example_meeting(start=midnight, all_day=True)
+        noon_before = example_meeting(start=midnight - timedelta(hours=7))
+        evening_before = example_meeting(start=midnight + timedelta(hours=1))
+        text = format_meetings([noon_before, holiday, evening_before], Choices())
+        self.assertEqual(text.count("Monday"), 1)
+        self.assertEqual(text.count("Tuesday"), 1)
+
+    def test_no_meetings(self):
+        self.assertEqual(format_meetings([], Choices()), "No meetings.")
+
+
+class ListMeetingsTest(unittest.TestCase):
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.store = Store(Path(temp_dir.name))
+        for name in ("load_config", "load_client"):
+            patcher = patch(f"meeting_alarm.__main__.{name}")
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_list(self, **fetch_result):
+        """Run the command and return what it printed to stdout and stderr."""
+        with (
+            patch("meeting_alarm.__main__.fetch_meetings", **fetch_result),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            list_meetings(self.store, NOW)
+        return output.getvalue(), errors.getvalue()
+
+    def test_fetched_meetings_are_shown_and_saved(self):
+        meeting = example_meeting()
+        output, errors = self.run_list(return_value=[meeting])
+        self.assertIn(meeting.title, output)
+        self.assertEqual(errors, "")
+        self.assertEqual(self.store.load_calendar(), SavedCalendar(NOW, [meeting]))
+
+    def test_saved_meetings_are_shown_with_a_warning_if_the_calendar_fails(self):
+        coming = example_meeting(title="Coming")
+        ended = example_meeting(title="Ended", end=NOW - timedelta(minutes=1))
+        self.store.save_calendar(SavedCalendar(NOW, [ended, coming]))
+        for error in (CalendarError("the cause"), ConfigError("the cause")):
+            with self.subTest(error=error):
+                output, errors = self.run_list(side_effect=error)
+                self.assertIn("Coming", output)
+                self.assertNotIn("Ended", output)
+                self.assertIn("the cause", errors)
+                self.assertIn(f"{NOW.astimezone():%Y-%m-%d %H:%M}", errors)
+
+    def test_fetched_meetings_are_shown_even_if_saving_fails(self):
+        meeting = example_meeting()
+        with patch.object(self.store, "save_calendar", side_effect=StoreError("full")):
+            output, errors = self.run_list(return_value=[meeting])
+        self.assertIn(meeting.title, output)
+        self.assertIn("full", errors)
+
+    def test_calendar_failure_without_a_saved_copy_is_an_error(self):
+        with self.assertRaises(StoreError):
+            self.run_list(side_effect=CalendarError("offline"))
+
+
+class MainTest(unittest.TestCase):
+    def run_main(self, **list_result):
+        with (
+            patch("sys.argv", ["meeting_alarm", "list"]),
+            patch("meeting_alarm.__main__.list_meetings", **list_result),
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            return main(), errors.getvalue()
+
+    def test_success(self):
+        self.assertEqual(self.run_main(), (0, ""))
+
+    def test_errors_are_shown_and_change_the_exit_code(self):
+        result = self.run_main(side_effect=StoreError("damaged"))
+        self.assertEqual(result, (1, "Error: damaged\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()

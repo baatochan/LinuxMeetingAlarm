@@ -22,6 +22,7 @@ Normal notifications are easy to overlook or dismiss. This app escalates until t
 
 - Default: ring if `showAs` is `busy` or `tentative`. Do not ring for any other status, or for declined, cancelled or all-day events.
 - Meetings answered with "Follow" in Outlook appear as `free`, so they stay silent.
+- Cancelled and all-day events never ring, even with "Always ring".
 - Local choices, highest priority first:
   1. One event or occurrence: "Skip this one" or "Always ring"
   2. Series (`seriesMasterId`): "Mute series"
@@ -86,7 +87,7 @@ Toolkit: PyQt5 (system package). Sound is played with `pw-play`, because it can 
 **Tray icon**
 
 - The icon shows the state: normal, meeting soon, alarms off, or problem. The tooltip shows the next meeting.
-- Left click opens a small window with meetings grouped by day. Each has a status (Rings, Skipped, Muted or Free) and a menu to change it.
+- Left click opens a small window with meetings grouped by day. Each has a status (Rings, Skipped, Muted or Silent) and a menu to change it.
 - Right click opens a menu with Settings, Test alarm and Quit.
 
 **Settings window**
