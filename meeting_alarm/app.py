@@ -16,11 +16,11 @@ from PyQt5.QtWidgets import QApplication
 
 from .calendar_poller import CalendarPoller
 from .calls import CallDetector
-from .config import Config, ConfigError, save_config
+from .config import MAX_MINUTES_AFTER, Config, ConfigError, save_config
 from .meeting import Meeting
 from .outputs import check_output
 from .rules import Choices, EventChoice
-from .scheduler import Alarm, Handled, due_alarms
+from .scheduler import LAST_ALARM_INDEX, Alarm, Handled, due_alarms
 from .sound import LoopingSound
 from .store import SavedCalendar, Store, StoreError
 from .summary import (
@@ -39,9 +39,11 @@ from .volume import AlarmVolume
 
 TICK_INTERVAL_MS = 1000
 OUTPUT_CHECK_INTERVAL_MS = 60 * 1000
-# Looking for a call starts this long before a meeting, to see whether the user is still
-# in the previous one.
+# Looking for a call starts this long before it matters, to see whether the user is
+# still in the previous meeting.
 CALL_CHECK_LEAD = timedelta(seconds=5)
+# No alarm can ring later than this after the start, whatever the settings are.
+LATEST_ALARM = timedelta(minutes=MAX_MINUTES_AFTER)
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +112,7 @@ class AlarmApp(QObject):
     def refresh(self) -> None:
         """Bring the alarm, the sound and the tray icon up to date."""
         now = datetime.now(UTC)
-        self._silence_joined_meetings(now)
-        alarms = self._due_alarms(now)
+        alarms = self._due_alarms(now, in_call=self._silence_for_call(now))
         if alarms:
             self._test_alarm = None
         elif self._test_alarm:
@@ -131,25 +132,47 @@ class AlarmApp(QObject):
                 self._sound.stop()
         self._show_state(now)
 
-    def _due_alarms(self, now: datetime) -> list[Alarm]:
+    def _due_alarms(self, now: datetime, in_call: bool) -> list[Alarm]:
         return due_alarms(
-            self._meetings, self._choices, self._config.stages, self._handled, now
+            self._meetings,
+            self._choices,
+            self._config.stages,
+            self._config.last_alarm,
+            self._handled,
+            now,
+            in_call,
         )
 
-    def _silence_joined_meetings(self, now: datetime) -> None:
+    def _silence_for_call(self, now: datetime) -> bool:
+        """Silence the meetings that need no more alarms because of a call.
+
+        Returns whether the user is in a call. That is only looked up around the alarms
+        for which it matters.
+        """
         soon = now + CALL_CHECK_LEAD
-        starting = [
-            alarm.meeting
-            for alarm in self._due_alarms(soon)
-            if alarm.meeting.start <= soon
+        # The alarms of this moment are included, because a meeting that is about to
+        # end has none left soon.
+        alarms = self._due_alarms(soon, in_call=False)
+        alarms += self._due_alarms(now, in_call=False)
+        alarms = [alarm for alarm in alarms if alarm.meeting.start <= soon]
+        call = self._calls.check(now) if alarms else None
+        if call is None:
+            return False
+        ringing_despite_call = [
+            alarm.meeting.id for alarm in self._due_alarms(now, in_call=True)
         ]
-        if not starting:
-            return
-        joined_at = self._calls.joined_at(now)
-        for meeting in starting:
+        for alarm in alarms:
+            meeting = alarm.meeting
             # An older call is probably the previous meeting taking longer.
-            if joined_at and joined_at >= meeting.start:
-                self._mark_handled(meeting, until=meeting.start)
+            joined_since_start = call.joined_at and call.joined_at >= meeting.start
+            # Only the last alarm is silent during a call. It has just one chance, or it
+            # would ring as soon as the user leaves a call to join the next one.
+            last_alarm_cancelled = (
+                alarm.rings_at <= now and meeting.id not in ringing_despite_call
+            )
+            if joined_since_start or last_alarm_cancelled:
+                self._mark_handled(meeting, until=meeting.start + LATEST_ALARM)
+        return True
 
     def _create_windows(self) -> None:
         self._window = AlarmWindow()
@@ -184,7 +207,7 @@ class AlarmApp(QObject):
         if old_calendar:
             problems.insert(0, old_calendar)
         next_meeting = next_ringing_meeting(self._meetings, self._choices, now)
-        state = tray_state(next_meeting, self._config.stages, problems, now)
+        state = tray_state(next_meeting, self._config.any_alarm_enabled, problems, now)
         self._tray.update(state, tray_text(state, next_meeting, problems, now))
         notes = [ALARMS_OFF_TEXT] if state is TrayState.ALARMS_OFF else []
         self._list.show_meetings(
@@ -257,8 +280,10 @@ class AlarmApp(QObject):
 
     def _on_join(self, alarm: Alarm) -> None:
         if alarm.meeting.join_url and open_link(alarm.meeting.join_url):
-            # No stage rings after the start, so this covers all of them.
-            self._mark_handled(alarm.meeting, until=alarm.meeting.start)
+            # An earlier alarm does not stop the last one, because opening the link does
+            # not mean that the user has really joined.
+            until = max(alarm.rings_at, alarm.meeting.start)
+            self._mark_handled(alarm.meeting, until)
         else:
             logger.error("The meeting link could not be opened")
 
@@ -395,7 +420,10 @@ def run_test_alarm(config: Config, store: Store, stage_index: int) -> int:
 def example_alarm(config: Config, stage_index: int) -> Alarm:
     """Return an alarm that shows every button."""
     now = datetime.now(UTC)
-    start = now + timedelta(minutes=config.stages[stage_index].minutes_before)
+    if stage_index == LAST_ALARM_INDEX:
+        start = now - timedelta(minutes=config.last_alarm.minutes_after)
+    else:
+        start = now + timedelta(minutes=config.stages[stage_index].minutes_before)
     meeting = Meeting(
         id="test",
         title="Test alarm",

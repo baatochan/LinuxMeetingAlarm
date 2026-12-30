@@ -2,9 +2,9 @@
 import unittest
 from datetime import timedelta
 
-from meeting_alarm.config import DEFAULT_STAGES, Stage
+from meeting_alarm.config import DEFAULT_STAGES, LastAlarm, Stage
 from meeting_alarm.rules import Choices, EventChoice
-from meeting_alarm.scheduler import Handled, due_alarms
+from meeting_alarm.scheduler import LAST_ALARM_INDEX, Handled, due_alarms
 
 from .examples import example_meeting
 
@@ -20,15 +20,25 @@ class SchedulerTest(unittest.TestCase):
         self.meetings = [MEETING]
         self.choices = Choices()
         self.stages = DEFAULT_STAGES
+        self.last_alarm = LastAlarm(True, 2)
         self.handled = {}
 
-    def due(self, minutes_after_start):
+    def due(self, minutes_after_start, in_call=False):
         """Return the due alarms at a time relative to the example meeting's start."""
         now = MEETING.start + minutes(minutes_after_start)
-        return due_alarms(self.meetings, self.choices, self.stages, self.handled, now)
+        return due_alarms(
+            self.meetings,
+            self.choices,
+            self.stages,
+            self.last_alarm,
+            self.handled,
+            now,
+            in_call,
+        )
 
-    def due_stages(self, minutes_after_start):
-        return [alarm.stage_index for alarm in self.due(minutes_after_start)]
+    def due_stages(self, minutes_after_start, in_call=False):
+        alarms = self.due(minutes_after_start, in_call)
+        return [alarm.stage_index for alarm in alarms]
 
     def handle_current_alarm(self, minutes_after_start):
         [alarm] = self.due(minutes_after_start)
@@ -70,6 +80,56 @@ class StageTest(SchedulerTest):
     def test_last_stage_wins_if_two_have_the_same_time(self):
         self.stages = (Stage(True, 5), Stage(True, 5), Stage(False, 0))
         self.assertEqual(self.due_stages(-5), [1])
+
+
+class LastAlarmTest(SchedulerTest):
+    def setUp(self):
+        super().setUp()
+        self.meetings = [example_meeting(join_url="https://example.com/join")]
+
+    def test_rings_after_the_start_even_if_the_start_was_handled(self):
+        self.handle_current_alarm(0)
+        self.assertEqual(self.due_stages(1.9), [])
+        self.assertEqual(self.due_stages(2), [LAST_ALARM_INDEX])
+        self.assertTrue(self.due(2)[0].is_last)
+        self.handle_current_alarm(2)
+        self.assertEqual(self.due_stages(30), [])
+
+    def test_replaces_an_alarm_that_is_still_open(self):
+        self.assertEqual(self.due_stages(2), [LAST_ALARM_INDEX])
+
+    def test_does_not_ring_during_a_call(self):
+        self.assertEqual(self.due_stages(2, in_call=True), [2])
+        self.handle_current_alarm(0)
+        self.assertEqual(self.due_stages(2, in_call=True), [])
+
+    def test_only_rings_for_meetings_with_a_link(self):
+        self.meetings = [MEETING]
+        self.handle_current_alarm(0)
+        self.assertEqual(self.due_stages(2), [])
+
+    def test_can_be_turned_off(self):
+        self.last_alarm = LastAlarm(False, 2)
+        self.handle_current_alarm(0)
+        self.assertEqual(self.due_stages(2), [])
+
+    def test_does_not_ring_if_the_meeting_has_already_ended(self):
+        self.handle_current_alarm(0)
+        for minutes_after in (59, 60):
+            self.last_alarm = LastAlarm(True, minutes_after)
+            expected = [LAST_ALARM_INDEX] if minutes_after < 60 else []
+            with self.subTest(minutes_after=minutes_after):
+                self.assertEqual(self.due_stages(minutes_after), expected)
+
+    def test_can_be_the_only_alarm(self):
+        self.stages = tuple(Stage(False, 0) for _ in DEFAULT_STAGES)
+        self.last_alarm = LastAlarm(True, 5)
+        self.assertEqual(self.due_stages(4.9), [])
+        self.assertEqual(self.due_stages(5), [LAST_ALARM_INDEX])
+
+    def test_skipped_meeting_stays_silent(self):
+        self.choices.events[MEETING.id] = EventChoice.SKIP
+        self.assertEqual(self.due_stages(2), [])
 
 
 class HandledTest(SchedulerTest):

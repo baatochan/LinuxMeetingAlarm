@@ -30,6 +30,7 @@ A meeting alarm for Linux that is hard to ignore: full-screen alerts and a loopi
        {"enabled": true, "minutes_before": 2},
        {"enabled": true, "minutes_before": 0}
      ],
+     "last_alarm": {"enabled": true, "minutes_after": 2},
      "sound_output": null,
      "alarm_sound": "Platinum",
      "alarm_volume": 100
@@ -57,7 +58,9 @@ The tray icon shows the state of the app: a blue bell is normal, an orange one m
 
 An alarm also stops when you join a call after the meeting has started. The app notices this when Microsoft Edge starts using a microphone, so it only works for Teams in Edge. A call that was already running when the meeting starts does not count, because it is probably your previous meeting taking longer. So if you join early, use "Join" in the alarm window, or the alarm at the start still rings. If several meetings have started, joining a call stops the alarms of all of them.
 
-Show how an alarm looks and sounds. `--stage` can be 1, 2 or 3:
+If you are not in any call 2 minutes after the start, a last alarm rings, even if you clicked "Got it" or "Join" before. It only rings for meetings with a link that are still running, so not at all if its time is longer than the meeting.
+
+Show how an alarm looks and sounds. `--stage` can be 1, 2, 3, or 4 for the last alarm:
 
 ```sh
 /usr/bin/python3 -m meeting_alarm test-alarm --stage 3

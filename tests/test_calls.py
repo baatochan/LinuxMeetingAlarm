@@ -36,32 +36,43 @@ class IsInCallTest(unittest.TestCase):
                 is_in_call()
 
 
+UNKNOWN = "joined at an unknown time"
+
+
 class CallDetectorTest(unittest.TestCase):
     def setUp(self):
         self.pipewire = FakePipeWire(self)
         self.detector = CallDetector()
 
     def check(self, second, in_call):
-        """Check at a second of the test, and return the second of joining or None."""
-        self.pipewire.set_objects([stream("msedge")] if in_call else [])
-        joined_at = self.detector.joined_at(NOW + timedelta(seconds=second))
-        return joined_at and (joined_at - NOW).total_seconds()
+        """Check at a second of the test.
 
-    def test_remembers_when_a_call_was_joined(self):
+        Returns the second of joining or UNKNOWN, or None if there is no call.
+        """
+        if in_call is None:
+            self.pipewire.add_command("pw-dump", "exit 1")
+        else:
+            self.pipewire.set_objects([stream("msedge")] if in_call else [])
+        call = self.detector.check(NOW + timedelta(seconds=second))
+        if call is None:
+            return None
+        return (call.joined_at - NOW).total_seconds() if call.joined_at else UNKNOWN
+
+    def test_follows_a_call(self):
         self.assertIsNone(self.check(0, False))
         self.assertEqual(self.check(1, True), 1)
         self.assertEqual(self.check(2, True), 1)
-        self.assertIsNone(self.check(3, False))
+        self.assertEqual(self.check(5, False), 1, "could be an interruption")
+        self.assertIsNone(self.check(5.1, False))
 
     def test_start_of_a_call_that_was_already_running_is_unknown(self):
-        self.assertIsNone(self.check(0, True))
-        self.assertIsNone(self.check(1, True))
+        self.assertEqual(self.check(0, True), UNKNOWN)
+        self.assertEqual(self.check(1, True), UNKNOWN)
 
     def test_short_interruption_is_still_the_same_call(self):
         self.check(0, True)
-        self.check(1, False)
-        self.check(2, False)
-        self.assertIsNone(self.check(3, True))
+        for second, in_call in ((1, False), (2, None), (3, True)):
+            self.assertEqual(self.check(second, in_call), UNKNOWN)
 
     def test_next_call_after_leaving_the_previous_one(self):
         self.check(0, True)
@@ -69,34 +80,24 @@ class CallDetectorTest(unittest.TestCase):
             self.check(second, False)
         self.assertEqual(self.check(5, True), 5)
 
-    def test_start_is_unknown_after_a_time_without_checks(self):
-        self.check(0, False)
-        self.assertIsNone(self.check(60, True))
-        self.assertIsNone(self.check(61, True))
-
     def test_running_call_never_looks_new_after_a_gap(self):
         for gap in (2, 3, 3.5, 4, 5, 6, 3600):
             self.detector = CallDetector()
             self.check(0, True)
             with self.subTest(gap=gap):
-                self.assertIsNone(self.check(gap, True))
-                self.assertIsNone(self.check(gap + 1, True))
+                self.assertEqual(self.check(gap, True), UNKNOWN)
+                self.assertEqual(self.check(gap + 1, True), UNKNOWN)
 
     def test_running_call_never_looks_new_after_failed_checks(self):
         self.check(0, True)
-        working = (self.pipewire.commands / "pw-dump").read_text()
-        self.pipewire.add_command("pw-dump", "exit 1")
         for second in (1, 2, 3):
-            self.assertIsNone(self.detector.joined_at(NOW + timedelta(seconds=second)))
-        (self.pipewire.commands / "pw-dump").write_text(working)
-        self.assertIsNone(self.check(4, True))
+            self.check(second, None)
+        self.assertEqual(self.check(4, True), UNKNOWN)
 
-    def test_failed_check_changes_nothing(self):
-        self.check(0, False)
+    def test_failed_checks_are_not_a_call(self):
+        self.assertIsNone(self.check(0, None))
         self.check(1, True)
-        self.pipewire.add_command("pw-dump", "exit 1")
-        self.assertIsNone(self.detector.joined_at(NOW + timedelta(seconds=2)))
-        self.assertEqual(self.check(3, True), 1)
+        self.assertIsNone(self.check(5, None))
 
 
 if __name__ == "__main__":

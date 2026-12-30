@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Notices when the user joins a call in Edge, where Teams runs."""
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .pipewire import PipeWireError, properties_of, read_objects
@@ -12,36 +13,46 @@ from .pipewire import PipeWireError, properties_of, read_objects
 LONGEST_INTERRUPTION = timedelta(seconds=3)
 
 
+@dataclass(frozen=True)
+class Call:
+    """The call that the user is in."""
+
+    # None if the call was already running when checking began or went on after a gap.
+    joined_at: datetime | None
+
+
 class CallDetector:
-    """Remembers when the current call was joined. Has to be asked regularly."""
+    """Follows the current call. Has to be asked regularly."""
 
     def __init__(self) -> None:
         self._checked_at: datetime | None = None
         self._last_in_call_at: datetime | None = None
         self._joined_at: datetime | None = None
 
-    def joined_at(self, now: datetime) -> datetime | None:
-        """Return when the current call was joined.
-
-        None means that there is no call, that the check failed, or that the call was
-        already running when checking began or went on after a gap.
-        """
+    def check(self, now: datetime) -> Call | None:
+        """Return the current call, also during a short interruption."""
         try:
             in_call = is_in_call()
         except PipeWireError:
             # Not reported, because the sound of the alarm has the same problem and
             # reports it.
-            return None
+            pass
+        else:
+            self._update(in_call, now)
+        if _is_recent(self._last_in_call_at, now):
+            return Call(self._joined_at)
+        return None
+
+    def _update(self, in_call: bool, now: datetime) -> None:
         was_watching = _is_recent(self._checked_at, now)
         self._checked_at = now
         if not in_call:
-            return None
+            return
         if not was_watching:
             self._joined_at = None
         elif not _is_recent(self._last_in_call_at, now):
             self._joined_at = now
         self._last_in_call_at = now
-        return self._joined_at
 
 
 def is_in_call() -> bool:

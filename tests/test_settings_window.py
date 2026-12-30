@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from PyQt5.QtCore import QEvent
 
-from meeting_alarm.config import Config, Stage
+from meeting_alarm.config import Config, LastAlarm, Stage
 from meeting_alarm.ui.settings_window import SettingsWindow
 
 from .pipewire import FakePipeWire
@@ -53,10 +53,19 @@ class SettingsWindowTest(unittest.TestCase):
         stages = (Stage(True, 15), Stage(True, 7), Stage(True, 0))
         self.assertEqual(self.changes[-1], replace(CONFIG, stages=stages))
 
+    def test_last_alarm(self):
+        self.window._last_minutes.setValue(4)
+        self.assertEqual(self.changes[-1].last_alarm, LastAlarm(True, 4))
+        self.window._last_enabled.click()
+        self.assertEqual(self.changes[-1].last_alarm, LastAlarm(False, 4))
+        self.assertFalse(self.window._last_minutes.isEnabled())
+
     def test_warns_if_all_alarms_are_off(self):
         self.assertFalse(self.window._times_note.isVisible())
         self.window._stage_inputs[0][0].click()
         self.window._stage_inputs[2][0].click()
+        self.assertFalse(self.window._times_note.isVisible())
+        self.window._last_enabled.click()
         self.assertTrue(self.window._times_note.isVisible())
 
     def test_sound(self):
@@ -130,8 +139,13 @@ class SettingsWindowTest(unittest.TestCase):
         self.open_with(CONFIG)
         for enabled, _ in self.window._stage_inputs:
             enabled.setChecked(False)
+        self.window._last_enabled.setChecked(False)
         qt_app.processEvents()
-        for note in (self.window._times_note, self.window._output_note):
+        for note in (
+            self.window._times_note,
+            self.window._last_alarm_note,
+            self.window._output_note,
+        ):
             with self.subTest(note=note.text()):
                 self.assertTrue(note.isVisible())
                 needed = note.heightForWidth(note.width())

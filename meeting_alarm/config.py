@@ -24,8 +24,18 @@ class Stage:
     minutes_before: int
 
 
+@dataclass(frozen=True)
+class LastAlarm:
+    """The alarm for a meeting that has started without the user."""
+
+    enabled: bool
+    minutes_after: int
+
+
 MAX_MINUTES_BEFORE = 24 * 60
+MAX_MINUTES_AFTER = 60
 DEFAULT_STAGES: tuple[Stage, ...] = (Stage(True, 10), Stage(True, 2), Stage(True, 0))
+DEFAULT_LAST_ALARM = LastAlarm(True, 2)
 
 # Each one is a file in assets/sounds. The first one is the default.
 ALARM_SOUNDS = ("Platinum", "Krypton", "Scandium", "Oxygen", "Helium", "Beep")
@@ -37,11 +47,17 @@ class Config:
 
     calendar_client: Path
     stages: tuple[Stage, ...] = DEFAULT_STAGES
+    last_alarm: LastAlarm = DEFAULT_LAST_ALARM
     # A PipeWire node name, or None for the system default.
     sound_output: str | None = None
     alarm_sound: str = ALARM_SOUNDS[0]
     # In percent, or None to leave the volume alone.
     alarm_volume: int | None = 100
+
+    @property
+    def any_alarm_enabled(self) -> bool:
+        """Whether any meeting can ring at all."""
+        return self.last_alarm.enabled or any(stage.enabled for stage in self.stages)
 
 
 def config_path() -> Path:
@@ -66,6 +82,7 @@ def save_config(config: Config) -> None:
     # Everything else in the file stays the way the user wrote it.
     data = _read_config_file(path)
     data["stages"] = [asdict(stage) for stage in config.stages]
+    data["last_alarm"] = asdict(config.last_alarm)
     data["sound_output"] = config.sound_output
     data["alarm_sound"] = config.alarm_sound
     data["alarm_volume"] = config.alarm_volume
@@ -111,9 +128,14 @@ def _parse_config(data: dict[str, Any]) -> Config:
     if "stages" in data:
         stages = _parse_stages(data["stages"])
 
+    last_alarm = DEFAULT_LAST_ALARM
+    if "last_alarm" in data:
+        last_alarm = _parse_last_alarm(data["last_alarm"])
+
     return Config(
         calendar_client=Path(os.path.expanduser(calendar_client)),
         stages=stages,
+        last_alarm=last_alarm,
         sound_output=sound_output,
         alarm_sound=alarm_sound,
         alarm_volume=alarm_volume,
@@ -139,3 +161,17 @@ def _parse_stage(data: Any) -> Stage:
             'for each of the "stages"'
         )
     return Stage(enabled, minutes_before)
+
+
+def _parse_last_alarm(data: Any) -> LastAlarm:
+    if not isinstance(data, dict):
+        raise ConfigError('"last_alarm" must be an object')
+    enabled = data.get("enabled")
+    minutes_after = data.get("minutes_after")
+    if not isinstance(enabled, bool):
+        raise ConfigError('"enabled" must be true or false for "last_alarm"')
+    if type(minutes_after) is not int or not 1 <= minutes_after <= MAX_MINUTES_AFTER:
+        raise ConfigError(
+            f'"minutes_after" must be from 1 to {MAX_MINUTES_AFTER} for "last_alarm"'
+        )
+    return LastAlarm(enabled, minutes_after)

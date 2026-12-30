@@ -5,7 +5,6 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from enum import Enum
 
-from .config import Stage
 from .display import day_name, local_day
 from .meeting import Meeting
 from .rules import Choices, Status, decide
@@ -39,12 +38,12 @@ def next_ringing_meeting(
 
 def tray_state(
     next_meeting: Meeting | None,
-    stages: Sequence[Stage],
+    any_alarm_enabled: bool,
     problems: Sequence[str],
     now: datetime,
 ) -> TrayState:
     """Return the most important thing that the user should know."""
-    if not any(stage.enabled for stage in stages):
+    if not any_alarm_enabled:
         return TrayState.ALARMS_OFF
     if problems:
         return TrayState.PROBLEM

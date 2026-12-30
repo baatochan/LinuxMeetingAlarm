@@ -8,10 +8,11 @@ from datetime import UTC, datetime
 
 from .app import run_app, run_test_alarm
 from .calendar_source import CalendarError, fetch_meetings, load_client
-from .config import DEFAULT_STAGES, ConfigError, load_config
+from .config import ConfigError, load_config
 from .display import group_by_day, time_range
 from .meeting import Meeting
 from .rules import Choices, decide
+from .scheduler import LAST_ALARM_INDEX
 from .store import SavedCalendar, Store, StoreError, state_dir
 
 
@@ -25,9 +26,9 @@ def main() -> int:
     test_alarm.add_argument(
         "--stage",
         type=int,
-        choices=range(1, len(DEFAULT_STAGES) + 1),
+        choices=range(1, LAST_ALARM_INDEX + 2),
         default=1,
-        help="which of the alarm stages to show (default: 1)",
+        help="which of the alarms to show, 4 is the last alarm (default: 1)",
     )
     args = parser.parse_args()
     logging.basicConfig(format="%(levelname)s: %(message)s")

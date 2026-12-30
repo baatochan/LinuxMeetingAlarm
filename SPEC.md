@@ -31,12 +31,13 @@ Normal notifications are easy to overlook or dismiss. This app escalates until t
 ## Alarm
 
 - Up to three stages, by default 10 minutes before, 2 minutes before, and at the start. Times are configurable, and each stage can be turned off (see Settings).
+- **Last alarm:** rings once more after the start, by default 2 minutes, if Edge is not using the microphone then. Any call at that moment cancels it for this meeting, even one from an overlapping or previous meeting. It only rings for meetings with a link that have not ended yet. "Got it" at an earlier stage and "Join" do not stop it, because neither means that the user has really joined.
 - Each stage opens a full-screen window on the primary screen, on top of everything, with the title and time always shown, and loops a sound until the user reacts.
 - The sound plays on the output chosen in Settings, for example the laptop speakers while a headset stays the system default. The app never changes the system default.
 - No reaction for 30 seconds: if phone ringing is on, also ring the chosen phone through KDE Connect and send it the meeting title.
 - Buttons:
   - **Got it:** silences this stage only; later stages still ring
-  - **Join:** opens the Teams link and stops the remaining stages; hidden if there is no link
+  - **Join:** opens the Teams link and stops the remaining stages; the last alarm still rings, unless it was the one that was answered; hidden if there is no link
   - **Skip this meeting:** no more alarms for this occurrence
   - **Mute series:** only for recurring meetings
 - Being in a call also stops the alarm: Edge has a `Stream/Input/Audio` stream in `pw-dump`. This only counts for a meeting that has started, and not if the user was already in that call beforehand (back-to-back meetings). An interruption of up to 3 seconds, such as switching to another headset, is still the same call. If several meetings have started, joining a call stops the alarms of all of them.
@@ -56,7 +57,9 @@ Normal notifications are easy to overlook or dismiss. This app escalates until t
 
 A settings window, opened from the tray icon. Changes apply without a restart.
 
-- **Alarm stages:** each of the three stages has an on/off switch and a time in minutes before the start (0 = at the start). Defaults: 10, 2 and 0, all on. Any or all of them can be turned off. If all are off, nothing rings, not even "Always ring" meetings, and the tray icon shows that alarms are off.
+- **Alarm stages:** each of the three stages has an on/off switch and a time in minutes before the start (0 = at the start). Defaults: 10, 2 and 0, all on. Any or all of them can be turned off.
+- **Last alarm:** an on/off switch and a time in minutes after the start (1 to 60). Defaults: on, 2.
+- If all alarms are off, nothing rings, not even "Always ring" meetings, and the tray icon shows that alarms are off.
 - **Sound output:** "System default" (the default setting) or a specific device from the list of connected outputs.
   - Store the PipeWire node name, because numeric IDs can change.
   - If the chosen device is not connected, keep the choice, play on the system default and show a warning.
@@ -85,7 +88,7 @@ Toolkit: PyQt5 (system package). Sound is played with `pw-play`, because it can 
         Skip this meeting  ·  Mute series
 ```
 
-- Dark background, large text and a live countdown. The accent colour gets stronger with each stage: blue, orange, red.
+- Dark background, large text and a live countdown. The accent colour gets stronger with each stage: blue, orange, red. The last alarm is pink and says that the user is not in a call.
 - Hard to dismiss by accident: it only reacts to mouse clicks on its buttons, and ignores them for the first second. Enter, Space, Esc and closing the window do nothing.
 
 **Tray icon**

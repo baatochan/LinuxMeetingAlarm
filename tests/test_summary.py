@@ -2,7 +2,6 @@
 import unittest
 from datetime import date, timedelta
 
-from meeting_alarm.config import DEFAULT_STAGES, Stage
 from meeting_alarm.display import day_name
 from meeting_alarm.rules import Choices, EventChoice
 from meeting_alarm.summary import (
@@ -15,8 +14,6 @@ from meeting_alarm.summary import (
 )
 
 from .examples import NOW, example_meeting
-
-ALL_OFF = (Stage(False, 10), Stage(False, 2), Stage(False, 0))
 
 
 def meeting_in(minutes, **changes):
@@ -57,15 +54,15 @@ class TrayStateTest(unittest.TestCase):
     def test_most_important_state_wins(self):
         soon, later = meeting_in(15), meeting_in(16)
         cases = [
-            (soon, ALL_OFF, ["problem"], TrayState.ALARMS_OFF),
-            (soon, DEFAULT_STAGES, ["problem"], TrayState.PROBLEM),
-            (soon, DEFAULT_STAGES, [], TrayState.SOON),
-            (later, DEFAULT_STAGES, [], TrayState.NORMAL),
-            (None, DEFAULT_STAGES, [], TrayState.NORMAL),
+            (soon, False, ["problem"], TrayState.ALARMS_OFF),
+            (soon, True, ["problem"], TrayState.PROBLEM),
+            (soon, True, [], TrayState.SOON),
+            (later, True, [], TrayState.NORMAL),
+            (None, True, [], TrayState.NORMAL),
         ]
-        for meeting, stages, problems, expected in cases:
+        for meeting, alarms_on, problems, expected in cases:
             with self.subTest(expected=expected):
-                state = tray_state(meeting, stages, problems, NOW)
+                state = tray_state(meeting, alarms_on, problems, NOW)
                 self.assertEqual(state, expected)
 
 

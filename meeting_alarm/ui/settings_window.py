@@ -19,7 +19,14 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..config import ALARM_SOUNDS, MAX_MINUTES_BEFORE, Config, Stage
+from ..config import (
+    ALARM_SOUNDS,
+    MAX_MINUTES_AFTER,
+    MAX_MINUTES_BEFORE,
+    Config,
+    LastAlarm,
+    Stage,
+)
 from ..outputs import Output, find_problem, list_outputs
 from ..pipewire import PipeWireError
 
@@ -81,29 +88,50 @@ class SettingsWindow(QWidget):
         layout = QVBoxLayout(section)
         self._stage_inputs: list[tuple[QCheckBox, QSpinBox]] = []
         for name, stage in zip(STAGE_NAMES, self._config.stages, strict=True):
-            enabled = QCheckBox(name)
-            enabled.setChecked(stage.enabled)
             minutes = QSpinBox()
             minutes.setRange(0, MAX_MINUTES_BEFORE)
             minutes.setSuffix(" min before the start")
             minutes.setSpecialValueText("At the start")
             minutes.setValue(stage.minutes_before)
-            minutes.setEnabled(stage.enabled)
-            # Otherwise typing "15" would first apply 1.
-            minutes.setKeyboardTracking(False)
-            enabled.toggled.connect(minutes.setEnabled)
-            enabled.toggled.connect(self._apply)
-            minutes.valueChanged.connect(self._apply)
+            enabled = self._add_alarm(layout, name, stage.enabled, minutes)
             self._stage_inputs.append((enabled, minutes))
 
-            row = QHBoxLayout()
-            row.addWidget(enabled)
-            row.addStretch()
-            row.addWidget(minutes)
-            layout.addLayout(row)
+        last_alarm = self._config.last_alarm
+        self._last_minutes = QSpinBox()
+        self._last_minutes.setRange(1, MAX_MINUTES_AFTER)
+        self._last_minutes.setSuffix(" min after the start")
+        self._last_minutes.setValue(last_alarm.minutes_after)
+        self._last_enabled = self._add_alarm(
+            layout, "Last alarm", last_alarm.enabled, self._last_minutes
+        )
+        self._last_alarm_note = _note()
+        self._last_alarm_note.setText(
+            "The last alarm only rings if you are not in a call, and only for meetings "
+            "with a link that are still running."
+        )
+        layout.addWidget(self._last_alarm_note)
         self._times_note = _note()
         layout.addWidget(self._times_note)
         return section
+
+    def _add_alarm(
+        self, layout: QVBoxLayout, name: str, is_enabled: bool, minutes: QSpinBox
+    ) -> QCheckBox:
+        enabled = QCheckBox(name)
+        enabled.setChecked(is_enabled)
+        minutes.setEnabled(is_enabled)
+        # Otherwise typing "15" would first apply 1.
+        minutes.setKeyboardTracking(False)
+        enabled.toggled.connect(minutes.setEnabled)
+        enabled.toggled.connect(self._apply)
+        minutes.valueChanged.connect(self._apply)
+
+        row = QHBoxLayout()
+        row.addWidget(enabled)
+        row.addStretch()
+        row.addWidget(minutes)
+        layout.addLayout(row)
+        return enabled
 
     def _create_sound_section(self) -> QGroupBox:
         self._output = QComboBox()
@@ -184,6 +212,9 @@ class SettingsWindow(QWidget):
                 Stage(enabled.isChecked(), minutes.value())
                 for enabled, minutes in self._stage_inputs
             ),
+            last_alarm=LastAlarm(
+                self._last_enabled.isChecked(), self._last_minutes.value()
+            ),
             sound_output=self._output.currentData(),
             alarm_sound=self._sound.currentText(),
             alarm_volume=(
@@ -196,10 +227,11 @@ class SettingsWindow(QWidget):
             self.config_changed.emit(config)
 
     def _update_notes(self) -> None:
-        any_stage = any(stage.enabled for stage in self._config.stages)
         _set_note(
             self._times_note,
-            None if any_stage else "All alarms are off, so no meeting will ring.",
+            None
+            if self._config.any_alarm_enabled
+            else "All alarms are off, so no meeting will ring.",
         )
         _set_note(
             self._output_note,

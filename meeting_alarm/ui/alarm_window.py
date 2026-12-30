@@ -18,7 +18,8 @@ from PyQt5.QtWidgets import (
 
 from ..scheduler import Alarm
 
-STAGE_COLORS = ("#4d9dff", "#ff9f1c", "#ff4d4d")
+# One for each stage, and one for the last alarm.
+STAGE_COLORS = ("#4d9dff", "#ff9f1c", "#ff4d4d", "#ff5cd6")
 MAX_TITLE_LENGTH = 120
 LONG_TITLE_LENGTH = 30
 IGNORE_CLICKS_SECONDS = 1.0
@@ -106,8 +107,9 @@ class AlarmWindow(QWidget):
         if len(title) > MAX_TITLE_LENGTH:
             title = title[:MAX_TITLE_LENGTH] + "…"
         start, end = meeting.start.astimezone(), meeting.end.astimezone()
+        note = "  ·  You are not in a call" if alarm.is_last else ""
         self._title.setText(title)
-        self._time.setText(f"{start:%H:%M} - {end:%H:%M}")
+        self._time.setText(f"{start:%H:%M} - {end:%H:%M}{note}")
         self._join_button.setVisible(meeting.join_url is not None)
         self._mute_button.setVisible(meeting.series_id is not None)
         self.setStyleSheet(

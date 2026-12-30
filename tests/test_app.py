@@ -3,6 +3,7 @@ import signal
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import call, patch
@@ -13,13 +14,15 @@ from PyQt5.QtWidgets import QPushButton
 from meeting_alarm.app import (
     AlarmApp,
     create_qt_app,
+    example_alarm,
     exit_after_error,
     open_link,
     quit_soon,
     run_app,
     run_test_alarm,
 )
-from meeting_alarm.config import Config, Stage
+from meeting_alarm.config import Config, LastAlarm, Stage
+from meeting_alarm.pipewire import PipeWireError
 from meeting_alarm.rules import Choices, EventChoice
 from meeting_alarm.store import SavedCalendar, Store, StoreError
 from meeting_alarm.summary import TrayState
@@ -247,10 +250,106 @@ class AlarmAppTest(unittest.TestCase):
         self.assertIsNotNone(self.refresh_at(start, False))
         self.assertIsNone(self.refresh_at(start + timedelta(seconds=1), True))
 
+    def handled_until_last_alarm(self, reaction):
+        """Return a started meeting whose earlier alarms were handled."""
+        meeting = meeting_starting_in(5, join_url="https://example.com/join")
+        self.app._on_calendar_fetched([meeting])
+        self.assertEqual(self.refresh_at(meeting.start, False), "event-1")
+        self.react(reaction, self.window.show_alarm.call_args.args[0])
+        self.assertIsNone(self.refresh_at(meeting.start + timedelta(seconds=1), False))
+        return meeting, meeting.start + timedelta(minutes=2)
+
+    def test_last_alarm_rings_if_the_user_did_not_join(self):
+        for reaction in ("got_it", "join"):
+            with self.subTest(reaction=reaction):
+                _, last_alarm_at = self.handled_until_last_alarm(reaction)
+                self.assertEqual(self.refresh_at(last_alarm_at, False), "event-1")
+                alarm = self.window.show_alarm.call_args.args[0]
+                self.assertTrue(alarm.is_last)
+                self.react("got_it", alarm)
+                later = last_alarm_at + timedelta(minutes=5)
+                self.assertIsNone(self.refresh_at(later, False))
+                self.app._handled.clear()
+
+    def test_join_closes_the_last_alarm_too(self):
+        _, last_alarm_at = self.handled_until_last_alarm("got_it")
+        self.assertEqual(self.refresh_at(last_alarm_at, False), "event-1")
+        self.react("join", self.window.show_alarm.call_args.args[0])
+        self.assertIsNone(self.refresh_at(last_alarm_at + timedelta(seconds=1), False))
+
+    def test_joined_meeting_stays_silent_if_it_takes_longer(self):
+        meeting = meeting_starting_in(5, join_url="https://example.com/join")
+        self.app._config = Config(Path("server.py"), last_alarm=LastAlarm(True, 40))
+        self.app._on_calendar_fetched([meeting])
+        self.refresh_at(meeting.start, False)
+        self.assertIsNone(self.refresh_at(meeting.start + timedelta(seconds=1), True))
+        longer = replace(meeting, end=meeting.start + timedelta(hours=1))
+        self.app._on_calendar_fetched([longer])
+        moment = meeting.start + timedelta(minutes=40)
+        self.assertIsNone(self.refresh_at(moment, False))
+
+    def test_older_call_still_counts_just_before_the_meeting_ends(self):
+        meeting = meeting_starting_in(5, join_url="https://example.com/join")
+        self.app._on_calendar_fetched([meeting])
+        for second in range(-10, 0):
+            self.refresh_at(meeting.end + timedelta(seconds=second), True)
+            alarm = self.window.show_alarm.call_args.args[0]
+            with self.subTest(second=second):
+                self.assertFalse(alarm.is_last)
+
+    def test_last_alarm_stops_when_checking_for_calls_works_again(self):
+        _, last_alarm_at = self.handled_until_last_alarm("got_it")
+        with patch("meeting_alarm.calls.is_in_call", side_effect=PipeWireError("x")):
+            for second in range(-5, 3):
+                moment = last_alarm_at + timedelta(seconds=second)
+                ringing = self.refresh_at(moment, True)
+        self.assertEqual(ringing, "event-1")
+        second = timedelta(seconds=1)
+        self.assertIsNone(self.refresh_at(last_alarm_at + 3 * second, True))
+        self.assertIsNone(self.refresh_at(last_alarm_at + 60 * second, False))
+
+    def test_any_call_cancels_the_last_alarm_for_good(self):
+        _, last_alarm_at = self.handled_until_last_alarm("got_it")
+        for second in range(-5, 3):
+            moment = last_alarm_at + timedelta(seconds=second)
+            self.assertIsNone(self.refresh_at(moment, True))
+        for second in range(3, 20):
+            moment = last_alarm_at + timedelta(seconds=second)
+            self.assertIsNone(self.refresh_at(moment, False))
+
+    def test_call_that_ends_before_the_last_alarm_does_not_cancel_it(self):
+        _, last_alarm_at = self.handled_until_last_alarm("got_it")
+        ringing = []
+        for second in range(-5, 1):
+            moment = last_alarm_at + timedelta(seconds=second)
+            ringing.append(self.refresh_at(moment, second == -5))
+        self.assertEqual(ringing, [None] * 5 + ["event-1"])
+
+    def test_joining_a_call_stops_the_last_alarm(self):
+        _, last_alarm_at = self.handled_until_last_alarm("got_it")
+        self.refresh_at(last_alarm_at - timedelta(seconds=1), False)
+        self.assertEqual(self.refresh_at(last_alarm_at, False), "event-1")
+        second = timedelta(seconds=1)
+        self.assertIsNone(self.refresh_at(last_alarm_at + second, True))
+        self.assertIsNone(self.refresh_at(last_alarm_at + 60 * second, False))
+
+    def test_older_call_does_not_silence_a_start_that_nobody_reacted_to(self):
+        meeting = meeting_starting_in(5, join_url="https://example.com/join")
+        self.app._on_calendar_fetched([meeting])
+        for second in range(-5, 125):
+            moment = meeting.start + timedelta(seconds=second)
+            ringing = self.refresh_at(moment, True)
+        self.assertEqual(ringing, "event-1")
+        alarm = self.window.show_alarm.call_args.args[0]
+        self.assertFalse(alarm.is_last)
+        self.react("got_it", alarm)
+        self.assertIsNone(self.refresh_at(moment + timedelta(seconds=1), True))
+        self.assertIsNone(self.refresh_at(moment + timedelta(seconds=20), False))
+
     def test_calls_are_only_looked_for_around_a_start(self):
         meeting = meeting_starting_in(5)
         self.app._on_calendar_fetched([meeting])
-        with patch.object(self.app._calls, "joined_at", return_value=None) as check:
+        with patch.object(self.app._calls, "check", return_value=None) as check:
             self.refresh_at(meeting.start - timedelta(seconds=6), False)
             check.assert_not_called()
             self.refresh_at(meeting.start - timedelta(seconds=5), False)
@@ -305,7 +404,12 @@ class AlarmAppTest(unittest.TestCase):
         self.ring_for(meeting_starting_in(5))
         save_config = self.patch("save_config")
         off = tuple(Stage(False, 0) for _ in range(3))
-        config = Config(Path("server.py"), stages=off, alarm_sound="Oxygen")
+        config = Config(
+            Path("server.py"),
+            stages=off,
+            last_alarm=LastAlarm(False, 2),
+            alarm_sound="Oxygen",
+        )
         self.app._settings.config_changed.emit(config)
         save_config.assert_called_once_with(config)
         self.assertEqual(self.sound_class.call_args.args[0], "Oxygen")
@@ -369,7 +473,9 @@ class AlarmAppTest(unittest.TestCase):
 
     def test_list_shows_problems_and_that_alarms_are_off(self):
         off = tuple(Stage(False, 0) for _ in range(3))
-        self.app._config = Config(Path("server.py"), stages=off)
+        self.app._config = Config(
+            Path("server.py"), stages=off, last_alarm=LastAlarm(False, 2)
+        )
         with patch.object(self.app._list, "show_meetings") as show:
             self.app.refresh()
         first, second = show.call_args.args[2]
@@ -576,6 +682,16 @@ class WholeAppTest(unittest.TestCase):
         self.assertNotIn("sound", app._problems)
         app._settings.config_changed.emit(Config(Path("x"), sound_output="other"))
         self.assertIn("sound", app._problems)
+
+
+class ExampleAlarmTest(unittest.TestCase):
+    def test_start_fits_the_alarm(self):
+        config = Config(Path("server.py"))
+        for stage_index, minutes in enumerate((10, 2, 0, -2)):
+            alarm = example_alarm(config, stage_index)
+            with self.subTest(stage_index=stage_index):
+                expected = alarm.rings_at + timedelta(minutes=minutes)
+                self.assertEqual(alarm.meeting.start, expected)
 
 
 class UnexpectedErrorTest(unittest.TestCase):

@@ -10,6 +10,7 @@ from meeting_alarm.config import (
     DEFAULT_STAGES,
     Config,
     ConfigError,
+    LastAlarm,
     Stage,
     config_path,
     load_config,
@@ -44,6 +45,7 @@ class LoadConfigTest(unittest.TestCase):
         self.assertEqual(
             config.stages, (Stage(True, 10), Stage(True, 2), Stage(True, 0))
         )
+        self.assertEqual(config.last_alarm, LastAlarm(True, 2))
         self.assertIsNone(config.sound_output)
         self.assertEqual(config.alarm_sound, "Platinum")
         self.assertEqual(config.alarm_volume, 100)
@@ -88,6 +90,31 @@ class LoadConfigTest(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ConfigError):
                 load_config()
 
+    def test_invalid_last_alarm(self):
+        invalid_values = (
+            [],
+            {},
+            {"enabled": 1, "minutes_after": 2},
+            {"enabled": True, "minutes_after": 0},
+            {"enabled": True, "minutes_after": 61},
+            {"enabled": True, "minutes_after": True},
+        )
+        for value in invalid_values:
+            self.write_config(json.dumps({"calendar_client": "x", "last_alarm": value}))
+            with self.subTest(value=value), self.assertRaises(ConfigError):
+                load_config()
+
+    def test_any_alarm_enabled(self):
+        off = (Stage(False, 0),) * 3
+        for stages, last, expected in (
+            (off, False, False),
+            (off, True, True),
+            (DEFAULT_STAGES, False, True),
+        ):
+            config = Config(Path("x"), stages, LastAlarm(last, 2))
+            with self.subTest(stages=stages, last=last):
+                self.assertEqual(config.any_alarm_enabled, expected)
+
     def test_wrong_number_of_stages(self):
         for count in (0, len(DEFAULT_STAGES) + 1):
             self.write_stages(*[{"enabled": True, "minutes_before": 5}] * count)
@@ -125,6 +152,7 @@ class LoadConfigTest(unittest.TestCase):
         config = Config(
             calendar_client=Path.home() / "server.py",
             stages=(Stage(False, 30), Stage(True, 5), Stage(True, 0)),
+            last_alarm=LastAlarm(False, 7),
             sound_output="speakers",
             alarm_sound="Oxygen",
             alarm_volume=None,

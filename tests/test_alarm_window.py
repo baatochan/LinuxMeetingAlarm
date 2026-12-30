@@ -8,7 +8,7 @@ from PyQt5.QtCore import QPoint, Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QLabel, QMenu, QPushButton
 
-from meeting_alarm.scheduler import Alarm
+from meeting_alarm.scheduler import LAST_ALARM_INDEX, Alarm
 from meeting_alarm.ui.alarm_window import (
     LONG_TITLE_LENGTH,
     STAGE_COLORS,
@@ -86,6 +86,12 @@ class AlarmWindowTest(unittest.TestCase):
                 "Speakers are muted.",
             ],
         )
+
+    def test_last_alarm_says_why_it_rings(self):
+        self.show_alarm()
+        self.assertNotIn("not in a call", self.window._time.text())
+        self.show_alarm(replace(ALARM, stage_index=LAST_ALARM_INDEX))
+        self.assertIn("not in a call", self.window._time.text())
 
     def test_every_title_fits_on_a_small_screen(self):
         width, height = 1280, 720
