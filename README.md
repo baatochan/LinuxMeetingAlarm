@@ -2,7 +2,7 @@
 
 A meeting alarm for Linux that is hard to ignore: full-screen alerts and a looping sound before Microsoft Teams meetings, based on your Outlook calendar.
 
-**Status:** in development. The alarms, tray icon, settings window and call detection work, but there is no phone ringing yet, and it has to be started by hand. Call detection has not been tested in a real Teams call yet. See [SPEC.md](SPEC.md) for the planned scope.
+**Status:** in development. Everything works, but it has to be started by hand. Call detection has not been tested in a real Teams call yet. See [SPEC.md](SPEC.md) for the planned scope.
 
 ## Setup
 
@@ -33,7 +33,8 @@ A meeting alarm for Linux that is hard to ignore: full-screen alerts and a loopi
      "last_alarm": {"enabled": true, "minutes_after": 2},
      "sound_output": null,
      "alarm_sound": "Platinum",
-     "alarm_volume": 100
+     "alarm_volume": 100,
+     "phone": {"enabled": false, "device_id": null}
    }
    ```
 
@@ -59,6 +60,10 @@ The tray icon shows the state of the app: a blue bell is normal, an orange one m
 An alarm also stops when you join a call after the meeting has started. The app notices this when Microsoft Edge starts using a microphone, so it only works for Teams in Edge. A call that was already running when the meeting starts does not count, because it is probably your previous meeting taking longer. So if you join early, use "Join" in the alarm window, or the alarm at the start still rings. If several meetings have started, joining a call stops the alarms of all of them.
 
 If you are not in any call 2 minutes after the start, a last alarm rings, even if you clicked "Got it" or "Join" before. It only rings for meetings with a link that are still running, so not at all if its time is longer than the meeting.
+
+If you do not react to an alarm for 30 seconds, the app can also ring your phone and send it the meeting title. This needs [KDE Connect](https://kdeconnect.kde.org/) on the PC and on a paired phone, and is off until you turn it on in the settings. The ringing can only be stopped on the phone, because KDE Connect cannot do that from the PC.
+
+On Android 14 and newer, the phone may only vibrate while its screen is off. To make it ring, allow full-screen notifications for KDE Connect on the phone, under Settings > Apps > Special app access > Full screen notifications. The app cannot notice if this is missing, so test it once with the screen off.
 
 Show how an alarm looks and sounds. `--stage` can be 1, 2, 3, or 4 for the last alarm:
 

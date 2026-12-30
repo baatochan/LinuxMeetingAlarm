@@ -19,6 +19,7 @@ from .calls import CallDetector
 from .config import MAX_MINUTES_AFTER, Config, ConfigError, save_config
 from .meeting import Meeting
 from .outputs import check_output
+from .phone import PhoneRinger
 from .rules import Choices, EventChoice
 from .scheduler import LAST_ALARM_INDEX, Alarm, Handled, due_alarms
 from .sound import LoopingSound
@@ -75,6 +76,7 @@ class AlarmApp(QObject):
         self._calls = CallDetector()
 
         self._sound = create_sound(config, store)
+        self._phone = PhoneRinger(_phone_for_alarms(config))
         self._create_windows()
 
         self._calendar = CalendarPoller(config.calendar_client)
@@ -113,6 +115,8 @@ class AlarmApp(QObject):
         """Bring the alarm, the sound and the tray icon up to date."""
         now = datetime.now(UTC)
         alarms = self._due_alarms(now, in_call=self._silence_for_call(now))
+        # Not for a test alarm, because the phone has its own test in the settings.
+        self._phone.follow(alarms[0] if alarms else None)
         if alarms:
             self._test_alarm = None
         elif self._test_alarm:
@@ -120,9 +124,9 @@ class AlarmApp(QObject):
         if alarms:
             self._settings.stop_sound_test()
             self._sound.start()
-            self._window.show_alarm(
-                alarms[0], now, len(alarms) - 1, self._sound.problem
-            )
+            problems = [self._sound.problem, self._phone.problem]
+            warning = " ".join(problem for problem in problems if problem)
+            self._window.show_alarm(alarms[0], now, len(alarms) - 1, warning)
         else:
             self._window.dismiss()
             if self._settings.is_testing_sound:
@@ -192,6 +196,8 @@ class AlarmApp(QObject):
         self._settings.setWindowIcon(load_icon(TrayState.NORMAL))
         self._settings.config_changed.connect(self._on_config_changed)
         self._settings.sound_test_toggled.connect(self.refresh)
+        self._settings.phone_test_requested.connect(self._test_phone)
+        self._phone.finished.connect(self._settings.show_phone_result)
 
         self._tray = Tray()
         self._tray.meetings_requested.connect(self._open_list)
@@ -229,6 +235,10 @@ class AlarmApp(QObject):
         self._test_alarm = example_alarm(self._config, stage_index=0)
         self.refresh()
 
+    def _test_phone(self) -> None:
+        if self._config.phone.device_id:
+            self._phone.ring(self._config.phone.device_id, "Test from Meeting Alarm")
+
     def _on_calendar_fetched(self, meetings: list[Meeting]) -> None:
         self._meetings = meetings
         self._calendar_read_at = datetime.now(UTC)
@@ -247,6 +257,7 @@ class AlarmApp(QObject):
         # Stopped first, because only the old sound knows which volume to put back.
         self._sound.stop()
         self._sound = create_sound(config, self._store)
+        self._phone.device_id = _phone_for_alarms(config)
         self._check_output()
         self.refresh()
 
@@ -336,6 +347,10 @@ class AlarmApp(QObject):
         return result
 
 
+def _phone_for_alarms(config: Config) -> str | None:
+    return config.phone.device_id if config.phone.enabled else None
+
+
 def create_sound(config: Config, store: Store) -> LoopingSound:
     """Prepare the sound that the user chose."""
     volume = AlarmVolume(config.sound_output, config.alarm_volume, store)
@@ -403,7 +418,7 @@ def run_test_alarm(config: Config, store: Store, stage_index: int) -> int:
     window = AlarmWindow()
 
     def refresh() -> None:
-        window.show_alarm(alarm, datetime.now(UTC), 0, sound.problem)
+        window.show_alarm(alarm, datetime.now(UTC), 0, sound.problem or "")
 
     for reaction in (window.got_it, window.join, window.skip, window.mute_series):
         reaction.connect(qt_app.quit)

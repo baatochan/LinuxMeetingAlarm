@@ -11,6 +11,7 @@ from meeting_alarm.config import (
     Config,
     ConfigError,
     LastAlarm,
+    PhoneSettings,
     Stage,
     config_path,
     load_config,
@@ -49,6 +50,7 @@ class LoadConfigTest(unittest.TestCase):
         self.assertIsNone(config.sound_output)
         self.assertEqual(config.alarm_sound, "Platinum")
         self.assertEqual(config.alarm_volume, 100)
+        self.assertEqual(config.phone, PhoneSettings(False, None))
 
     def write_stages(self, *stages):
         self.write_config(json.dumps({"calendar_client": "x", "stages": stages}))
@@ -141,6 +143,12 @@ class LoadConfigTest(unittest.TestCase):
             ("alarm_volume", 101),
             ("alarm_volume", 50.5),
             ("alarm_volume", True),
+            ("phone", None),
+            ("phone", {}),
+            ("phone", {"enabled": 1, "device_id": "x"}),
+            ("phone", {"enabled": True, "device_id": None}),
+            ("phone", {"enabled": False, "device_id": ""}),
+            ("phone", {"enabled": False, "device_id": 5}),
         ]
         for name, value in invalid_settings:
             self.write_setting(name, value)
@@ -156,6 +164,7 @@ class LoadConfigTest(unittest.TestCase):
             sound_output="speakers",
             alarm_sound="Oxygen",
             alarm_volume=None,
+            phone=PhoneSettings(True, "phone-1"),
         )
         save_config(config)
         self.assertEqual(load_config(), config)

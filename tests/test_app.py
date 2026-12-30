@@ -21,13 +21,14 @@ from meeting_alarm.app import (
     run_app,
     run_test_alarm,
 )
-from meeting_alarm.config import Config, LastAlarm, Stage
+from meeting_alarm.config import Config, LastAlarm, PhoneSettings, Stage
 from meeting_alarm.pipewire import PipeWireError
 from meeting_alarm.rules import Choices, EventChoice
 from meeting_alarm.store import SavedCalendar, Store, StoreError
 from meeting_alarm.summary import TrayState
 
 from .examples import example_meeting
+from .kdeconnect import FakeKdeConnect
 from .pipewire import FakePipeWire, stream
 from .qt import close_windows, qt_app, wait_until
 
@@ -45,6 +46,7 @@ class AlarmAppTest(unittest.TestCase):
         self.addCleanup(temp_dir.cleanup)
         self.store = Store(Path(temp_dir.name))
         self.pipewire = FakePipeWire(self)
+        self.kdeconnect = FakeKdeConnect(self)
         self.sound_class = self.patch("LoopingSound")
         self.sound = self.sound_class.return_value
         self.sound.problem = None
@@ -522,6 +524,7 @@ class WholeAppTest(unittest.TestCase):
         self.addCleanup(temp_dir.cleanup)
         self.store = Store(Path(temp_dir.name))
         self.pipewire = FakePipeWire(self)
+        self.kdeconnect = FakeKdeConnect(self)
         self.patch("ui.alarm_window.IGNORE_CLICKS_SECONDS", 0)
         self.patch("app.TICK_INTERVAL_MS", 10)
         self.patch("calendar_poller.load_client")
@@ -606,6 +609,64 @@ class WholeAppTest(unittest.TestCase):
         self.click(app._window, "Join")
         self.assertFalse(app._window.isVisible())
         self.open_link.assert_not_called()
+
+    def ring_phone_for(self, app):
+        """Wait until the app could have rung the phone, and return the rings."""
+        wait_until(self.kdeconnect.rings, timeout=0.3)
+        return self.kdeconnect.rings()
+
+    def test_phone_rings_only_if_nobody_reacts(self):
+        self.patch("phone.RING_AFTER_SECONDS", 0.1)
+        self.config = replace(self.config, phone=PhoneSettings(True, "phone-1"))
+        app = self.start_app(meeting_starting_in(5))
+        self.click(app._window, "Got it")
+        self.assertEqual(self.ring_phone_for(app), [])
+
+        self.store.save_handled({})
+        app = self.start_app(meeting_starting_in(5))
+        self.assertEqual(self.ring_phone_for(app), ["phone-1"])
+
+    def test_phone_does_not_ring_if_turned_off_or_for_a_test_alarm(self):
+        self.patch("phone.RING_AFTER_SECONDS", 0.05)
+        self.config = replace(self.config, phone=PhoneSettings(False, "phone-1"))
+        app = self.start_app(meeting_starting_in(5))
+        self.assertEqual(self.ring_phone_for(app), [])
+
+        self.click(app._window, "Got it")
+        self.patch("app.save_config")
+        turned_on = replace(self.config, phone=PhoneSettings(True, "phone-1"))
+        app._settings.config_changed.emit(turned_on)
+        app._start_test_alarm()
+        self.assertTrue(app._window.isVisible())
+        self.assertEqual(self.ring_phone_for(app), [])
+
+    def test_phone_can_be_turned_on_while_an_alarm_is_open(self):
+        self.patch("phone.RING_AFTER_SECONDS", 0.05)
+        self.patch("app.save_config")
+        app = self.start_app(meeting_starting_in(5))
+        self.assertEqual(self.ring_phone_for(app), [])
+        turned_on = replace(self.config, phone=PhoneSettings(True, "phone-1"))
+        app._settings.config_changed.emit(turned_on)
+        self.assertEqual(self.ring_phone_for(app), ["phone-1"])
+
+    def test_failed_phone_is_shown_in_the_alarm_window(self):
+        self.patch("phone.RING_AFTER_SECONDS", 0.05)
+        self.kdeconnect.can_ring = False
+        self.config = replace(self.config, phone=PhoneSettings(True, "phone-1"))
+        app = self.start_app(meeting_starting_in(5))
+        warning = app._window._warning
+        self.assertTrue(wait_until(lambda: "could not be rung" in warning.text()))
+        self.assertIn("Speakers are muted.", warning.text())
+
+    def test_phone_can_be_tested_from_the_settings(self):
+        self.config = replace(self.config, phone=PhoneSettings(False, "phone-1"))
+        app = self.start_app(meeting_starting_in(5))
+        app._settings.show()
+        qt_app.processEvents()
+        app._settings._phone_test_button.click()
+        self.assertEqual(self.kdeconnect.rings(), ["phone-1"])
+        note = app._settings._phone_note
+        self.assertTrue(wait_until(lambda: "should ring now" in note.text()))
 
     def test_test_alarm_ends_with_any_button(self):
         self.patch("app.create_qt_app", return_value=qt_app)

@@ -32,6 +32,15 @@ class LastAlarm:
     minutes_after: int
 
 
+@dataclass(frozen=True)
+class PhoneSettings:
+    """Whether to ring a phone, and which one."""
+
+    enabled: bool
+    # As given by KDE Connect, or None if no phone was chosen.
+    device_id: str | None
+
+
 MAX_MINUTES_BEFORE = 24 * 60
 MAX_MINUTES_AFTER = 60
 DEFAULT_STAGES: tuple[Stage, ...] = (Stage(True, 10), Stage(True, 2), Stage(True, 0))
@@ -53,6 +62,7 @@ class Config:
     alarm_sound: str = ALARM_SOUNDS[0]
     # In percent, or None to leave the volume alone.
     alarm_volume: int | None = 100
+    phone: PhoneSettings = PhoneSettings(False, None)
 
     @property
     def any_alarm_enabled(self) -> bool:
@@ -86,6 +96,7 @@ def save_config(config: Config) -> None:
     data["sound_output"] = config.sound_output
     data["alarm_sound"] = config.alarm_sound
     data["alarm_volume"] = config.alarm_volume
+    data["phone"] = asdict(config.phone)
     try:
         write_json(path, data)
     except (OSError, ValueError) as exc:
@@ -132,6 +143,10 @@ def _parse_config(data: dict[str, Any]) -> Config:
     if "last_alarm" in data:
         last_alarm = _parse_last_alarm(data["last_alarm"])
 
+    phone = PhoneSettings(False, None)
+    if "phone" in data:
+        phone = _parse_phone(data["phone"])
+
     return Config(
         calendar_client=Path(os.path.expanduser(calendar_client)),
         stages=stages,
@@ -139,6 +154,7 @@ def _parse_config(data: dict[str, Any]) -> Config:
         sound_output=sound_output,
         alarm_sound=alarm_sound,
         alarm_volume=alarm_volume,
+        phone=phone,
     )
 
 
@@ -175,3 +191,17 @@ def _parse_last_alarm(data: Any) -> LastAlarm:
             f'"minutes_after" must be from 1 to {MAX_MINUTES_AFTER} for "last_alarm"'
         )
     return LastAlarm(enabled, minutes_after)
+
+
+def _parse_phone(data: Any) -> PhoneSettings:
+    if not isinstance(data, dict):
+        raise ConfigError('"phone" must be an object')
+    enabled = data.get("enabled")
+    device_id = data.get("device_id")
+    if not isinstance(enabled, bool):
+        raise ConfigError('"enabled" must be true or false for "phone"')
+    if device_id is not None and (not isinstance(device_id, str) or not device_id):
+        raise ConfigError('"device_id" must be an ID or null for "phone"')
+    if enabled and device_id is None:
+        raise ConfigError('"device_id" is not set for "phone"')
+    return PhoneSettings(enabled, device_id)

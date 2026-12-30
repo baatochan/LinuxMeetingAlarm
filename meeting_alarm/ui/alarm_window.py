@@ -72,7 +72,7 @@ class AlarmWindow(QWidget):
         self._arrange()
 
     def show_alarm(
-        self, alarm: Alarm, now: datetime, other_alarms: int, warning: str | None
+        self, alarm: Alarm, now: datetime, other_alarms: int, warning: str
     ) -> None:
         """Show the alarm, or refresh it if it is already open."""
         if alarm != self._alarm:
@@ -85,7 +85,7 @@ class AlarmWindow(QWidget):
                 popup.close()
         self._countdown.setText(countdown_text(alarm.meeting.start, now))
         self._others.setText(_others_text(other_alarms))
-        self._warning.setText(warning or "")
+        self._warning.setText(warning)
         # Repeated on every refresh, because screens can be plugged in or out and
         # other windows can be raised while the alarm is open.
         self.setGeometry(QGuiApplication.primaryScreen().geometry())

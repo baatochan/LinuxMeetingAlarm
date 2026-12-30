@@ -34,7 +34,7 @@ Normal notifications are easy to overlook or dismiss. This app escalates until t
 - **Last alarm:** rings once more after the start, by default 2 minutes, if Edge is not using the microphone then. Any call at that moment cancels it for this meeting, even one from an overlapping or previous meeting. It only rings for meetings with a link that have not ended yet. "Got it" at an earlier stage and "Join" do not stop it, because neither means that the user has really joined.
 - Each stage opens a full-screen window on the primary screen, on top of everything, with the title and time always shown, and loops a sound until the user reacts.
 - The sound plays on the output chosen in Settings, for example the laptop speakers while a headset stays the system default. The app never changes the system default.
-- No reaction for 30 seconds: if phone ringing is on, also ring the chosen phone through KDE Connect and send it the meeting title.
+- No reaction for 30 seconds: if phone ringing is on, also ring the chosen phone through KDE Connect and send it the meeting title. This happens once per alarm, because KDE Connect cannot stop the ringing again. If it fails, the alarm window says so and the app tries again every 30 seconds.
 - Buttons:
   - **Got it:** silences this stage only; later stages still ring
   - **Join:** opens the Teams link and stops the remaining stages; the last alarm still rings, unless it was the one that was answered; hidden if there is no link

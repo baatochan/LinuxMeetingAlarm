@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QSlider,
     QSpinBox,
     QVBoxLayout,
@@ -25,9 +26,11 @@ from ..config import (
     MAX_MINUTES_BEFORE,
     Config,
     LastAlarm,
+    PhoneSettings,
     Stage,
 )
 from ..outputs import Output, find_problem, list_outputs
+from ..phone import RING_AFTER_SECONDS, PhoneError, list_phones
 from ..pipewire import PipeWireError
 
 STAGE_NAMES = ("First alarm", "Second alarm", "Third alarm")
@@ -35,23 +38,27 @@ WIDTH = 560
 
 
 class SettingsWindow(QWidget):
-    """Lets the user change the alarm times and the sound."""
+    """Lets the user change the alarm times, the sound and the phone."""
 
     config_changed = pyqtSignal(Config)
     sound_test_toggled = pyqtSignal()
+    phone_test_requested = pyqtSignal()
 
     def __init__(self, config: Config) -> None:
         super().__init__()
         self._config = config
         self._outputs: list[Output] = []
         self._outputs_error: str | None = None
+        self._has_phones = False
+        self._phones_error: str | None = None
         self.setWindowTitle("Meeting Alarm settings")
         layout = QVBoxLayout(self)
         layout.addWidget(self._create_times_section())
         layout.addWidget(self._create_sound_section())
+        layout.addWidget(self._create_phone_section())
         layout.addStretch()
         self.setFixedWidth(WIDTH)
-        self._refresh_outputs()
+        self._refresh_devices()
 
     @property
     def is_testing_sound(self) -> bool:
@@ -67,15 +74,22 @@ class SettingsWindow(QWidget):
         _set_note(self._output_note, problem)
         self._fit_height()
 
+    def show_phone_result(self, problem: str | None) -> None:
+        """Say whether the phone rings now."""
+        _set_note(
+            self._phone_note, problem or "Your phone should ring now. Stop it there."
+        )
+        self._fit_height()
+
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
-        """Look for sound outputs that were connected in the meantime."""
-        self._refresh_outputs()
+        """Look for devices that were connected in the meantime."""
+        self._refresh_devices()
         super().showEvent(event)
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
-        """Look for new sound outputs when the user comes back to the window."""
+        """Look for new devices when the user comes back to the window."""
         if event.type() == QEvent.ActivationChange and self.isActiveWindow():
-            self._refresh_outputs()
+            self._refresh_devices()
         super().changeEvent(event)
 
     def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802
@@ -182,6 +196,53 @@ class SettingsWindow(QWidget):
         layout.addRow("", self._test_button)
         return section
 
+    def _create_phone_section(self) -> QGroupBox:
+        self._ring_phone = QCheckBox(
+            f"Ring it if I do not react for {RING_AFTER_SECONDS} seconds"
+        )
+        self._ring_phone.setChecked(self._config.phone.enabled)
+        self._ring_phone.toggled.connect(self._apply)
+        self._phone = QComboBox()
+        self._phone.currentIndexChanged.connect(self._apply)
+        self._phone_note = _note()
+        self._phone_test_button = QPushButton("Ring the phone now")
+        self._phone_test_button.clicked.connect(self.phone_test_requested)
+
+        section = QGroupBox("Phone")
+        layout = QFormLayout(section)
+        layout.addRow("Phone:", self._phone)
+        layout.addRow(self._ring_phone)
+        layout.addRow("", self._phone_note)
+        layout.addRow("", self._phone_test_button)
+        return section
+
+    def _refresh_devices(self) -> None:
+        self._refresh_outputs()
+        self._refresh_phones()
+        self._update_notes()
+
+    def _refresh_phones(self) -> None:
+        try:
+            phones = list_phones()
+            self._phones_error = None
+        except PhoneError as exc:
+            phones = []
+            self._phones_error = str(exc)
+        items: list[tuple[str, str | None]] = [("No phone", None)]
+        items += [
+            (
+                phone.name if phone.reachable else f"{phone.name} (not reachable)",
+                phone.id,
+            )
+            for phone in phones
+        ]
+        chosen = self._config.phone.device_id
+        if chosen not in [id_ for _, id_ in items]:
+            note = "" if self._phones_error else " (not paired)"
+            items.append((f"{chosen}{note}", chosen))
+        self._has_phones = bool(phones)
+        _fill(self._phone, items, chosen)
+
     def _refresh_outputs(self) -> None:
         try:
             self._outputs = list_outputs()
@@ -196,16 +257,10 @@ class SettingsWindow(QWidget):
             note = "" if self._outputs_error else " (not connected)"
             items.append((f"{chosen}{note}", chosen))
 
-        # Filling the list is not a choice made by the user.
-        blocker = QSignalBlocker(self._output)
-        self._output.clear()
-        for text, name in items:
-            self._output.addItem(text, name)
-        self._output.setCurrentIndex(self._output.findData(chosen))
-        blocker.unblock()
-        self._update_notes()
+        _fill(self._output, items, chosen)
 
     def _apply(self) -> None:
+        device_id = self._phone.currentData()
         config = replace(
             self._config,
             stages=tuple(
@@ -219,6 +274,9 @@ class SettingsWindow(QWidget):
             alarm_sound=self._sound.currentText(),
             alarm_volume=(
                 self._volume.value() if self._change_volume.isChecked() else None
+            ),
+            phone=PhoneSettings(
+                self._ring_phone.isChecked() and device_id is not None, device_id
             ),
         )
         if config != self._config:
@@ -239,6 +297,14 @@ class SettingsWindow(QWidget):
             or find_problem(self._config.sound_output, self._outputs),
         )
         self._volume.setEnabled(self._config.alarm_volume is not None)
+
+        has_phone = self._config.phone.device_id is not None
+        self._ring_phone.setEnabled(has_phone)
+        if not has_phone:
+            self._ring_phone.setChecked(False)
+        self._phone_test_button.setEnabled(has_phone)
+        pairing_hint = None if self._has_phones else "Pair your phone in KDE Connect."
+        _set_note(self._phone_note, self._phones_error or pairing_hint)
         self._fit_height()
 
     def _fit_height(self) -> None:
@@ -262,10 +328,27 @@ class SettingsWindow(QWidget):
             self._update_notes()
 
 
+def _fill(
+    combo_box: QComboBox, items: list[tuple[str, str | None]], chosen: str | None
+) -> None:
+    # Filling the list is not a choice made by the user.
+    blocker = QSignalBlocker(combo_box)
+    combo_box.clear()
+    for text, value in items:
+        combo_box.addItem(text, value)
+    combo_box.setCurrentIndex(combo_box.findData(chosen))
+    blocker.unblock()
+
+
 def _note() -> QLabel:
     note = QLabel()
     note.setTextFormat(Qt.PlainText)
     note.setWordWrap(True)
+    # KDE gives a field the whole width only if it asks for it. Otherwise even short
+    # notes would be wrapped.
+    policy = note.sizePolicy()
+    policy.setHorizontalPolicy(QSizePolicy.Expanding)
+    note.setSizePolicy(policy)
     return note
 
 

@@ -5,10 +5,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PyQt5.QtCore import QEvent
+from PyQt5.QtWidgets import QFormLayout
 
-from meeting_alarm.config import Config, LastAlarm, Stage
+from meeting_alarm.config import Config, LastAlarm, PhoneSettings, Stage
 from meeting_alarm.ui.settings_window import SettingsWindow
 
+from .kdeconnect import FakeKdeConnect
 from .pipewire import FakePipeWire
 from .qt import close_windows, qt_app
 
@@ -24,6 +26,7 @@ CONFIG = Config(
 class SettingsWindowTest(unittest.TestCase):
     def setUp(self):
         self.pipewire = FakePipeWire(self)
+        self.kdeconnect = FakeKdeConnect(self)
         self.addCleanup(close_windows)
         self.open_with(CONFIG)
 
@@ -88,6 +91,15 @@ class SettingsWindowTest(unittest.TestCase):
         self.assertTrue(self.window._change_volume.isEnabled())
         self.assertTrue(self.window._volume.isEnabled())
 
+    def test_notes_use_the_whole_width_in_kde(self):
+        for form in self.window.findChildren(QFormLayout):
+            form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+        self.window.show_sound_problem("Short note.")
+        self.window.show_phone_result("Short note.")
+        qt_app.processEvents()
+        for note in (self.window._output_note, self.window._phone_note):
+            self.assertGreater(note.width(), self.window.width() / 2)
+
     def test_window_is_high_enough_without_any_note(self):
         qt_app.processEvents()
         self.assertFalse(self.window._output_note.isVisible())
@@ -136,6 +148,7 @@ class SettingsWindowTest(unittest.TestCase):
 
     def test_notes_are_never_cut_off(self):
         self.pipewire.disconnect()
+        self.kdeconnect.phones = {}
         self.open_with(CONFIG)
         for enabled, _ in self.window._stage_inputs:
             enabled.setChecked(False)
@@ -145,6 +158,7 @@ class SettingsWindowTest(unittest.TestCase):
             self.window._times_note,
             self.window._last_alarm_note,
             self.window._output_note,
+            self.window._phone_note,
         ):
             with self.subTest(note=note.text()):
                 self.assertTrue(note.isVisible())
@@ -186,6 +200,72 @@ class SettingsWindowTest(unittest.TestCase):
         self.window.close()
         self.assertEqual(self.window._test_button.text(), "Test the sound")
         self.assertEqual(toggles, [True, False])
+
+    def phones(self):
+        phone = self.window._phone
+        return [phone.itemText(index) for index in range(phone.count())]
+
+    def test_phone_has_to_be_chosen_before_it_can_ring(self):
+        self.assertFalse(self.window._ring_phone.isEnabled())
+        self.assertFalse(self.window._phone_test_button.isEnabled())
+        self.window._phone.setCurrentIndex(1)
+        self.assertEqual(self.changes[-1].phone, PhoneSettings(False, "phone-1"))
+        self.window._ring_phone.click()
+        self.assertEqual(self.changes[-1].phone, PhoneSettings(True, "phone-1"))
+        self.assertTrue(self.window._phone_test_button.isEnabled())
+        self.window._phone.setCurrentIndex(0)
+        self.assertEqual(self.changes[-1].phone, PhoneSettings(False, None))
+        self.assertFalse(self.window._ring_phone.isChecked())
+
+    def test_phones_that_cannot_ring_now_stay_chosen(self):
+        config = replace(CONFIG, phone=PhoneSettings(True, "phone-1"))
+        cases = {
+            "Example phone": {"phone-1": ("Example phone", True)},
+            "Example phone (not reachable)": {"phone-1": ("Example phone", False)},
+            "phone-1 (not paired)": {},
+        }
+        for text, phones in cases.items():
+            self.kdeconnect.phones = phones
+            self.open_with(config)
+            with self.subTest(text=text):
+                self.assertEqual(self.phones(), ["No phone", text])
+                self.assertEqual(self.window._phone.currentText(), text)
+                self.window._apply()
+                self.assertEqual(self.changes, [])
+
+    def test_missing_kde_connect_is_explained(self):
+        self.kdeconnect.running = False
+        self.open_with(replace(CONFIG, phone=PhoneSettings(True, "phone-1")))
+        self.assertEqual(self.phones(), ["No phone", "phone-1"])
+        self.assertIn("does not answer", self.window._phone_note.text())
+        self.assertEqual(self.changes, [])
+
+    def test_unpaired_phone_is_explained(self):
+        self.assertFalse(self.window._phone_note.isVisible())
+        self.kdeconnect.phones = {}
+        self.open_with(CONFIG)
+        self.assertIn("Pair your phone", self.window._phone_note.text())
+
+    def test_long_result_of_the_phone_test_is_not_cut_off(self):
+        self.open_with(replace(CONFIG, phone=PhoneSettings(True, "phone-1")))
+        for problem in (None, "A problem that needs a long note. " * 5, None):
+            self.window.show_phone_result(problem)
+            qt_app.processEvents()
+            note = self.window._phone_note
+            with self.subTest(problem=problem):
+                needed = note.heightForWidth(note.width())
+                self.assertGreaterEqual(note.height(), needed)
+
+    def test_phone_test_shows_its_result(self):
+        self.open_with(replace(CONFIG, phone=PhoneSettings(False, "phone-1")))
+        requests = []
+        self.window.phone_test_requested.connect(lambda: requests.append("test"))
+        self.window._phone_test_button.click()
+        self.assertEqual(requests, ["test"])
+        self.window.show_phone_result(None)
+        self.assertIn("should ring now", self.window._phone_note.text())
+        self.window.show_phone_result("Not reachable.")
+        self.assertEqual(self.window._phone_note.text(), "Not reachable.")
 
 
 if __name__ == "__main__":
