@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: MIT
-import json
 import unittest
 from dataclasses import replace
 
@@ -22,7 +21,7 @@ class ParseOutputsTest(unittest.TestCase):
             sink(5, "headset", muted=False),
         ]
         self.assertEqual(
-            parse_outputs(json.dumps(objects)),
+            parse_outputs(objects),
             [
                 Output(4, "speakers", "The speakers", True, False),
                 Output(5, "headset", "The headset", False, True),

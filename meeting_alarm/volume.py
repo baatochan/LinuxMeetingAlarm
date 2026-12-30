@@ -5,7 +5,8 @@ import logging
 import os
 import subprocess
 
-from .outputs import Output, SoundError, list_outputs
+from .outputs import Output, list_outputs
+from .pipewire import PipeWireError
 from .store import SavedVolume, Store, StoreError
 
 # Short, because the alarm window cannot react while it waits.
@@ -47,7 +48,7 @@ class AlarmVolume:
             # Saved before the change, so that a crash cannot lose the old volume.
             self._save(SavedVolume(output.name, before, self._percent))
             _set_volume(output, self._percent)
-        except SoundError as exc:
+        except PipeWireError as exc:
             logger.warning("%s", exc)
 
     def restore(self) -> None:
@@ -64,7 +65,7 @@ class AlarmVolume:
             # A different volume means that the user changed it during the alarm.
             if _read_volume(output) == self._saved.during_alarm:
                 _set_volume(output, self._saved.before_alarm)
-        except SoundError:
+        except PipeWireError:
             return
         self._save(None)
 
@@ -87,7 +88,7 @@ def _find_output(name: str | None) -> Output | None:
     """Return the connected output with this name, or the default for None."""
     try:
         outputs = list_outputs()
-    except SoundError:
+    except PipeWireError:
         return None
     for output in outputs:
         if output.name == name or (name is None and output.is_default):
@@ -101,7 +102,7 @@ def _read_volume(output: Output) -> int:
         # The answer looks like "Volume: 0.70", with " [MUTED]" at the end if muted.
         return round(float(answer.split()[1]) * 100)
     except (IndexError, ValueError) as exc:
-        raise SoundError(f"Unexpected answer from wpctl: {answer!r}") from exc
+        raise PipeWireError(f"Unexpected answer from wpctl: {answer!r}") from exc
 
 
 def _set_volume(output: Output, percent: int) -> None:
@@ -120,5 +121,5 @@ def _run_wpctl(*arguments: str) -> str:
             env={**os.environ, "LC_ALL": "C"},
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise SoundError(f"Cannot use the volume: {exc!r}") from exc
+        raise PipeWireError(f"Cannot use the volume: {exc!r}") from exc
     return result.stdout

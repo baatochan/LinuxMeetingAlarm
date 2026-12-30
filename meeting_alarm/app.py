@@ -15,6 +15,7 @@ from PyQt5.QtGui import QCursor, QDesktopServices
 from PyQt5.QtWidgets import QApplication
 
 from .calendar_poller import CalendarPoller
+from .calls import CallDetector
 from .config import Config, ConfigError, save_config
 from .meeting import Meeting
 from .outputs import check_output
@@ -38,6 +39,9 @@ from .volume import AlarmVolume
 
 TICK_INTERVAL_MS = 1000
 OUTPUT_CHECK_INTERVAL_MS = 60 * 1000
+# Looking for a call starts this long before a meeting, to see whether the user is still
+# in the previous one.
+CALL_CHECK_LEAD = timedelta(seconds=5)
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +70,7 @@ class AlarmApp(QObject):
             # user reacts to the next alarm.
             self._save_handled()
         self._test_alarm: Alarm | None = None
+        self._calls = CallDetector()
 
         self._sound = create_sound(config, store)
         self._create_windows()
@@ -105,9 +110,8 @@ class AlarmApp(QObject):
     def refresh(self) -> None:
         """Bring the alarm, the sound and the tray icon up to date."""
         now = datetime.now(UTC)
-        alarms = due_alarms(
-            self._meetings, self._choices, self._config.stages, self._handled, now
-        )
+        self._silence_joined_meetings(now)
+        alarms = self._due_alarms(now)
         if alarms:
             self._test_alarm = None
         elif self._test_alarm:
@@ -126,6 +130,26 @@ class AlarmApp(QObject):
             else:
                 self._sound.stop()
         self._show_state(now)
+
+    def _due_alarms(self, now: datetime) -> list[Alarm]:
+        return due_alarms(
+            self._meetings, self._choices, self._config.stages, self._handled, now
+        )
+
+    def _silence_joined_meetings(self, now: datetime) -> None:
+        soon = now + CALL_CHECK_LEAD
+        starting = [
+            alarm.meeting
+            for alarm in self._due_alarms(soon)
+            if alarm.meeting.start <= soon
+        ]
+        if not starting:
+            return
+        joined_at = self._calls.joined_at(now)
+        for meeting in starting:
+            # An older call is probably the previous meeting taking longer.
+            if joined_at and joined_at >= meeting.start:
+                self._mark_handled(meeting, until=meeting.start)
 
     def _create_windows(self) -> None:
         self._window = AlarmWindow()

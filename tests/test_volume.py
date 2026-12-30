@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from meeting_alarm.outputs import SoundError
+from meeting_alarm.pipewire import PipeWireError
 from meeting_alarm.store import SavedVolume, Store, StoreError
 from meeting_alarm.volume import AlarmVolume
 
@@ -84,7 +84,9 @@ class AlarmVolumeTest(unittest.TestCase):
     def test_failed_restore_after_a_crash_does_not_forget_the_old_volume(self):
         self.create().apply()
         volume = self.create()
-        with patch("meeting_alarm.volume._read_volume", side_effect=SoundError("busy")):
+        with patch(
+            "meeting_alarm.volume._read_volume", side_effect=PipeWireError("busy")
+        ):
             volume.restore()
         with patch.object(volume, "restore"):
             volume.apply()
@@ -105,7 +107,7 @@ class AlarmVolumeTest(unittest.TestCase):
         self.assertEqual(self.pipewire.volume, 70)
 
     def test_old_volume_is_saved_before_the_change(self):
-        error = SoundError("busy")
+        error = PipeWireError("busy")
         with (
             patch("meeting_alarm.volume._set_volume", side_effect=error),
             self.assertLogs("meeting_alarm.volume", "WARNING"),

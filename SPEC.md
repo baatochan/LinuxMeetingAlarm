@@ -39,7 +39,7 @@ Normal notifications are easy to overlook or dismiss. This app escalates until t
   - **Join:** opens the Teams link and stops the remaining stages; hidden if there is no link
   - **Skip this meeting:** no more alarms for this occurrence
   - **Mute series:** only for recurring meetings
-- Being in a call also stops the alarm: Edge has a `Stream/Input/Audio` stream in `pw-dump`. This only counts for a meeting that has started, and not if the user was already in that call beforehand (back-to-back meetings).
+- Being in a call also stops the alarm: Edge has a `Stream/Input/Audio` stream in `pw-dump`. This only counts for a meeting that has started, and not if the user was already in that call beforehand (back-to-back meetings). An interruption of up to 3 seconds, such as switching to another headset, is still the same call. If several meetings have started, joining a call stops the alarms of all of them.
 - Overlapping meetings are shown one at a time, starting with the one that starts first. Handling one reveals the next, and the window says how many are waiting. The sound plays only once at a time and continues until every open alarm is handled.
 - A new stage for a meeting replaces its previous window if that one is still open.
 - If several stages have already passed, for example because the meeting was added late or the PC was asleep, only the latest one rings.

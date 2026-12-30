@@ -20,7 +20,8 @@ from PyQt5.QtWidgets import (
 )
 
 from ..config import ALARM_SOUNDS, MAX_MINUTES_BEFORE, Config, Stage
-from ..outputs import Output, SoundError, find_problem, list_outputs
+from ..outputs import Output, find_problem, list_outputs
+from ..pipewire import PipeWireError
 
 STAGE_NAMES = ("First alarm", "Second alarm", "Third alarm")
 WIDTH = 560
@@ -157,7 +158,7 @@ class SettingsWindow(QWidget):
         try:
             self._outputs = list_outputs()
             self._outputs_error = None
-        except SoundError as exc:
+        except PipeWireError as exc:
             self._outputs = []
             self._outputs_error = str(exc)
         items: list[tuple[str, str | None]] = [("System default", None)]

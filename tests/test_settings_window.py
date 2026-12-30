@@ -160,7 +160,7 @@ class SettingsWindowTest(unittest.TestCase):
         self.open_with(CONFIG)
         self.assertEqual(self.window._output.currentData(), "speakers")
         self.assertEqual(self.outputs(), ["System default", "speakers"])
-        self.assertIn("Cannot list", self.window._output_note.text())
+        self.assertIn("Cannot ask PipeWire", self.window._output_note.text())
 
     def test_sound_test_ends_when_the_window_is_closed(self):
         toggles = []

@@ -25,7 +25,7 @@ from meeting_alarm.store import SavedCalendar, Store, StoreError
 from meeting_alarm.summary import TrayState
 
 from .examples import example_meeting
-from .pipewire import FakePipeWire
+from .pipewire import FakePipeWire, stream
 from .qt import close_windows, qt_app, wait_until
 
 
@@ -182,6 +182,85 @@ class AlarmAppTest(unittest.TestCase):
         ):
             app = self.create_app()
         self.assert_ringing(app, True)
+
+    def refresh_at(self, moment, in_call):
+        """Refresh at the given time, and return the IDs of the ringing meetings."""
+        self.pipewire.set_objects([stream("msedge")] if in_call else [])
+        self.window.reset_mock()
+        with patch("meeting_alarm.app.datetime") as clock:
+            clock.now.return_value = moment
+            self.app.refresh()
+        if not self.window.show_alarm.called:
+            return None
+        return self.window.show_alarm.call_args.args[0].meeting.id
+
+    def test_joining_a_call_stops_the_alarm_for_good(self):
+        meeting = meeting_starting_in(5)
+        self.app._on_calendar_fetched([meeting])
+        second = timedelta(seconds=1)
+        self.assertEqual(self.refresh_at(meeting.start, False), "event-1")
+        self.assertIsNone(self.refresh_at(meeting.start + second, True))
+        self.assertIsNone(self.refresh_at(meeting.start + 60 * second, False))
+        self.assertIsNone(self.refresh_at(meeting.start + 61 * second, False))
+        self.app = self.create_app()
+        self.assertIsNone(self.refresh_at(meeting.start + 62 * second, False))
+
+    def test_call_that_was_joined_before_the_start_does_not_count(self):
+        meeting = meeting_starting_in(5)
+        self.app._on_calendar_fetched([meeting])
+        for second in (-4, -3, 0, 1, 30):
+            moment = meeting.start + timedelta(seconds=second)
+            with self.subTest(second=second):
+                self.assertEqual(self.refresh_at(moment, second > -4), "event-1")
+
+    def test_joining_the_next_meeting_after_the_previous_one_took_longer(self):
+        meeting = meeting_starting_in(5)
+        self.app._on_calendar_fetched([meeting])
+        in_call = [True] * 10 + [False] * 5 + [True]
+        for second, value in enumerate(in_call, -5):
+            moment = meeting.start + timedelta(seconds=second)
+            ringing = self.refresh_at(moment, value)
+        self.assertIsNone(ringing)
+
+    def test_call_before_the_start_does_not_stop_the_early_alarms(self):
+        meeting = meeting_starting_in(5)
+        self.app._on_calendar_fetched([meeting])
+        early = meeting.start - timedelta(minutes=2)
+        self.assertEqual(self.refresh_at(early, False), "event-1")
+        second = timedelta(seconds=1)
+        self.assertEqual(self.refresh_at(early + second, True), "event-1")
+
+    def test_call_does_not_stop_a_meeting_that_starts_later(self):
+        first = meeting_starting_in(5, id="first")
+        later = meeting_starting_in(6, id="later")
+        self.app._on_calendar_fetched([first, later])
+        self.refresh_at(first.start, False)
+        moment = first.start + timedelta(seconds=1)
+        self.assertEqual(self.refresh_at(moment, True), "later")
+        self.assertEqual(self.refresh_at(later.start, True), "later")
+
+    def test_joining_a_call_stops_every_meeting_that_has_started(self):
+        first = meeting_starting_in(5, id="first")
+        second = meeting_starting_in(5, id="second")
+        self.app._on_calendar_fetched([first, second])
+        start = max(first.start, second.start)
+        self.assertIsNotNone(self.refresh_at(start, False))
+        self.assertIsNone(self.refresh_at(start + timedelta(seconds=1), True))
+
+    def test_calls_are_only_looked_for_around_a_start(self):
+        meeting = meeting_starting_in(5)
+        self.app._on_calendar_fetched([meeting])
+        with patch.object(self.app._calls, "joined_at", return_value=None) as check:
+            self.refresh_at(meeting.start - timedelta(seconds=6), False)
+            check.assert_not_called()
+            self.refresh_at(meeting.start - timedelta(seconds=5), False)
+            check.assert_called_once()
+            self.react("got_it", self.window.show_alarm.call_args.args[0])
+            self.refresh_at(meeting.start, False)
+            check.reset_mock()
+            self.react("got_it", self.window.show_alarm.call_args.args[0])
+            self.refresh_at(meeting.start + timedelta(seconds=1), False)
+            check.assert_not_called()
 
     def test_test_alarm_rings_until_any_reaction_and_is_never_saved(self):
         self.app._start_test_alarm()

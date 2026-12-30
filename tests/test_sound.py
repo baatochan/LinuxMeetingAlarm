@@ -101,12 +101,16 @@ class LoopingSoundTest(unittest.TestCase):
         self.assertTrue(reported)
 
     def test_unknown_outputs_do_not_stop_the_sound(self):
-        for count, script in enumerate(("exit 1", "echo '[1]'", "exec sleep 10"), 1):
+        unusual_output = (
+            """echo '[{"info": {"props": {"media.class": "Audio/Sink"}}}]'"""
+        )
+        scripts = ("exit 1", "echo '[1]'", "exec sleep 10", unusual_output)
+        for count, script in enumerate(scripts, 1):
             self.pipewire.add_command("pw-dump", script)
             with self.subTest(script=script):
                 sound = self.start_sound()
                 self.assertTrue(wait_until(lambda n=count: len(self.plays()) == n))
-                self.assertIn("Cannot list", sound.problem)
+                self.assertRegex(sound.problem, "Cannot|Unexpected")
 
 
 if __name__ == "__main__":

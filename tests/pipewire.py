@@ -23,6 +23,12 @@ def sink(id_, name, muted=False):
     }
 
 
+def stream(binary, media_class="Stream/Input/Audio"):
+    """Return the sound that a program records or plays."""
+    properties = {"media.class": media_class, "application.process.binary": binary}
+    return {"id": 7, "info": {"props": properties}}
+
+
 def default_output(name):
     """Return the metadata entry that names the default output."""
     return {"key": "default.audio.sink", "value": {"name": name}}
@@ -64,15 +70,16 @@ class FakePipeWire:
 
     def connect(self):
         """Connect one output called "speakers", which is also the default."""
-        self._set_objects(
+        self.set_objects(
             [sink(4, "speakers"), {"metadata": [default_output("speakers")]}]
         )
 
     def disconnect(self):
         """Disconnect every output."""
-        self._set_objects([])
+        self.set_objects([])
 
-    def _set_objects(self, objects):
+    def set_objects(self, objects):
+        """Choose what `pw-dump` prints."""
         self.add_command("pw-dump", f"echo '{json.dumps(objects)}'")
 
     def set_player(self, script):

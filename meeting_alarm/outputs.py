@@ -1,17 +1,10 @@
 # SPDX-License-Identifier: MIT
 """Finds the connected sound outputs and explains their problems."""
 
-import json
-import subprocess
 from dataclasses import dataclass
 from typing import Any
 
-# Short, because the alarm window cannot react while it waits.
-PW_DUMP_TIMEOUT_SECONDS = 0.5
-
-
-class SoundError(Exception):
-    """PipeWire did not do what it was asked to."""
+from .pipewire import PipeWireError, properties_of, read_objects
 
 
 @dataclass(frozen=True)
@@ -27,32 +20,24 @@ class Output:
 
 def list_outputs() -> list[Output]:
     """Return the connected sound outputs."""
+    objects = read_objects()
     try:
-        result = subprocess.run(
-            ["pw-dump"],
-            capture_output=True,
-            check=True,
-            text=True,
-            timeout=PW_DUMP_TIMEOUT_SECONDS,
-        )
-        return parse_outputs(result.stdout)
+        return parse_outputs(objects)
     except Exception as exc:
         # Broad on purpose: whatever is wrong here, the sound itself must still play.
-        raise SoundError(f"Cannot list the sound outputs: {exc!r}") from exc
+        raise PipeWireError(f"Cannot list the sound outputs: {exc!r}") from exc
 
 
-def parse_outputs(pw_dump: str) -> list[Output]:
-    """Find the sound outputs in the text printed by `pw-dump`."""
-    objects = json.loads(pw_dump)
+def parse_outputs(objects: list[dict[str, Any]]) -> list[Output]:
+    """Find the sound outputs among everything that PipeWire knows."""
     default_name = _default_output_name(objects)
     outputs = []
     for item in objects:
-        info = item.get("info") or {}
-        properties = info.get("props") or {}
+        properties = properties_of(item)
         if properties.get("media.class") != "Audio/Sink":
             continue
         name = properties["node.name"]
-        levels = (info.get("params") or {}).get("Props") or []
+        levels = (item["info"].get("params") or {}).get("Props") or []
         outputs.append(
             Output(
                 id=item["id"],
@@ -77,7 +62,7 @@ def check_output(output_name: str | None) -> str | None:
     """Ask PipeWire whether the user would hear the alarm, and explain why not."""
     try:
         return find_problem(output_name, list_outputs())
-    except SoundError as exc:
+    except PipeWireError as exc:
         return str(exc)
 
 
