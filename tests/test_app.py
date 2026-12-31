@@ -52,6 +52,8 @@ class AlarmAppTest(unittest.TestCase):
         self.window = self.patch("AlarmWindow").return_value
         self.open_link = self.patch("open_link", return_value=True)
         self.app = self.create_app()
+        # The time of the last simulated refresh, or None for the real time.
+        self.simulated_time = None
 
     def patch(self, name, **options):
         patcher = patch(f"meeting_alarm.app.{name}", **options)
@@ -63,7 +65,9 @@ class AlarmAppTest(unittest.TestCase):
 
     def react(self, reaction, alarm):
         """Do the same as a click on one of the buttons in the alarm window."""
-        self.app._on_reaction(getattr(self.app, f"_on_{reaction}"), alarm)
+        with patch("meeting_alarm.app.datetime") as clock:
+            clock.now.return_value = self.simulated_time or datetime.now(UTC)
+            self.app._on_reaction(getattr(self.app, f"_on_{reaction}"), alarm)
 
     def ring_for(self, *meetings):
         """Let the app find the meetings, and return the alarm that it shows."""
@@ -93,13 +97,44 @@ class AlarmAppTest(unittest.TestCase):
             clock.now.return_value = meeting.start - timedelta(minutes=1)
             self.assert_ringing(self.app, True)
 
-    def test_join_opens_the_link_and_stops_all_stages(self):
+    def join_early(self):
+        """Return a meeting whose link was opened 5 minutes before the start."""
         meeting = meeting_starting_in(5, join_url="https://example.com/join")
         self.react("join", self.ring_for(meeting))
         self.open_link.assert_called_once_with("https://example.com/join")
-        with patch("meeting_alarm.app.datetime") as clock:
-            clock.now.return_value = meeting.start
-            self.assert_ringing(self.app, False)
+        two_minutes_before = meeting.start - timedelta(minutes=2)
+        self.assertIsNone(self.refresh_at(two_minutes_before, False))
+        return meeting
+
+    def test_start_rings_after_an_early_join_if_the_user_left_again(self):
+        meeting = self.join_early()
+        self.app = self.create_app()
+        self.assertEqual(self.refresh_at(meeting.start, False), "event-1")
+        self.react("got_it", self.window.show_alarm.call_args.args[0])
+        self.assertIsNone(self.refresh_at(meeting.start + timedelta(seconds=1), False))
+
+    def test_start_is_silent_after_an_early_join_if_the_user_stayed(self):
+        meeting = self.join_early()
+        for second in range(-10, 60):
+            moment = meeting.start + timedelta(seconds=second)
+            self.assertIsNone(self.refresh_at(moment, second < 5))
+        last_alarm_at = meeting.start + timedelta(minutes=2)
+        self.assertEqual(self.refresh_at(last_alarm_at, False), "event-1")
+
+    def test_start_rings_during_an_older_call_after_got_it(self):
+        meeting = meeting_starting_in(5, join_url="https://example.com/join")
+        self.react("got_it", self.ring_for(meeting))
+        for second in range(-10, 1):
+            moment = meeting.start + timedelta(seconds=second)
+            ringing = self.refresh_at(moment, True)
+            if second == -10:
+                self.react("got_it", self.window.show_alarm.call_args.args[0])
+        self.assertEqual(ringing, "event-1")
+
+    def test_start_does_not_cover_teams_right_after_join(self):
+        meeting = meeting_starting_in(0.9, join_url="https://example.com/join")
+        self.react("join", self.ring_for(meeting))
+        self.assertIsNone(self.refresh_at(meeting.start, False))
 
     def test_failed_join_keeps_ringing(self):
         self.open_link.return_value = False
@@ -189,6 +224,7 @@ class AlarmAppTest(unittest.TestCase):
 
     def refresh_at(self, moment, in_call):
         """Refresh at the given time, and return the IDs of the ringing meetings."""
+        self.simulated_time = moment
         self.pipewire.set_objects([stream("msedge")] if in_call else [])
         self.window.reset_mock()
         with patch("meeting_alarm.app.datetime") as clock:
@@ -573,7 +609,7 @@ class WholeAppTest(unittest.TestCase):
         muted = Choices(muted_series={"series-1"})
         expected = {
             "Got it": (silenced_stage, no_choices, False),
-            "Join": (meeting.start, no_choices, True),
+            "Join": (meeting.start - timedelta(seconds=1), no_choices, True),
             "Skip this meeting": (None, skipped, False),
             "Mute series": (None, muted, False),
         }

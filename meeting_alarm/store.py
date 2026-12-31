@@ -109,6 +109,7 @@ class Store:
             id_: {
                 "meeting_start": item.meeting_start.isoformat(),
                 "until": item.until.isoformat(),
+                "joined_early": item.joined_early,
             }
             for id_, item in handled.items()
         }
@@ -124,6 +125,8 @@ class Store:
                 id_: Handled(
                     meeting_start=_parse_time(item["meeting_start"]),
                     until=_parse_time(item["until"]),
+                    # Missing in files from older versions.
+                    joined_early=bool(item.get("joined_early")),
                 )
                 for id_, item in data.items()
             }

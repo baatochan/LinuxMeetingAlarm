@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import json
 import stat
 import tempfile
 import unittest
@@ -38,7 +39,10 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.store.load_choices(), choices)
 
     def test_handled_alarms_are_unchanged_after_saving_and_loading(self):
-        handled = {"event-1": Handled(meeting_start=NOW, until=NOW)}
+        handled = {
+            "event-1": Handled(meeting_start=NOW, until=NOW),
+            "event-2": Handled(NOW, NOW, joined_early=True),
+        }
         self.store.save_handled(handled)
         self.assertEqual(self.store.load_handled(), handled)
 
@@ -57,6 +61,14 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.store.load_volume(), volume)
         self.store.save_volume(None)
         self.assertIsNone(self.store.load_volume())
+
+    def test_handled_alarms_of_an_older_version_can_be_loaded(self):
+        self.store.save_handled({"event-1": Handled(NOW, NOW)})
+        file = self.directory / "handled.json"
+        data = json.loads(file.read_text())
+        del data["event-1"]["joined_early"]
+        file.write_text(json.dumps(data))
+        self.assertEqual(self.store.load_handled(), {"event-1": Handled(NOW, NOW)})
 
     def test_nothing_saved_yet(self):
         self.assertIsNone(self.store.load_volume())

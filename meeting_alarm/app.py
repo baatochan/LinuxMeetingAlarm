@@ -43,6 +43,8 @@ OUTPUT_CHECK_INTERVAL_MS = 60 * 1000
 # Looking for a call starts this long before it matters, to see whether the user is
 # still in the previous meeting.
 CALL_CHECK_LEAD = timedelta(seconds=5)
+# Teams needs a moment to open. An alarm at the start must not cover it in that time.
+JOINING_TIME = timedelta(minutes=1)
 
 logger = logging.getLogger(__name__)
 
@@ -167,12 +169,13 @@ class AlarmApp(QObject):
             meeting = alarm.meeting
             # An older call is probably the previous meeting taking longer.
             joined_since_start = call.joined_at and call.joined_at >= meeting.start
-            # Only the last alarm is silent during a call. It has just one chance, or it
-            # would ring as soon as the user leaves a call to join the next one.
-            last_alarm_cancelled = (
+            # The last alarm is silent during a call, and so is the alarm at the start
+            # after an early "Join". They have just one chance, or they would ring as
+            # soon as the user leaves a call to join the next one.
+            cancelled_by_call = (
                 alarm.rings_at <= now and meeting.id not in ringing_despite_call
             )
-            if joined_since_start or last_alarm_cancelled:
+            if joined_since_start or cancelled_by_call:
                 # Not for longer, because the user may only have opened the page for
                 # joining. The last alarm checks again whether there is a call.
                 self._mark_handled(meeting, until=now)
@@ -291,10 +294,14 @@ class AlarmApp(QObject):
 
     def _on_join(self, alarm: Alarm) -> None:
         if alarm.meeting.join_url and open_link(alarm.meeting.join_url):
-            # An earlier alarm does not stop the last one, because opening the link does
-            # not mean that the user has really joined.
-            until = max(alarm.rings_at, alarm.meeting.start)
-            self._mark_handled(alarm.meeting, until)
+            # This does not stop the last alarm, because opening the link does not mean
+            # that the user has really joined.
+            start = alarm.meeting.start
+            if start - datetime.now(UTC) > JOINING_TIME:
+                just_before_start = start - timedelta(seconds=1)
+                self._mark_handled(alarm.meeting, just_before_start, joined_early=True)
+            else:
+                self._mark_handled(alarm.meeting, until=max(alarm.rings_at, start))
         else:
             logger.error("The meeting link could not be opened")
 
@@ -312,8 +319,10 @@ class AlarmApp(QObject):
     def _save_choices(self) -> None:
         self._try("choices", lambda: self._store.save_choices(self._choices))
 
-    def _mark_handled(self, meeting: Meeting, until: datetime) -> None:
-        self._handled[meeting.id] = Handled(meeting.start, until)
+    def _mark_handled(
+        self, meeting: Meeting, until: datetime, joined_early: bool = False
+    ) -> None:
+        self._handled[meeting.id] = Handled(meeting.start, until, joined_early)
         # Meetings that left the calendar would otherwise pile up in the file forever.
         current_ids = {meeting.id for meeting in self._meetings}
         self._handled = {

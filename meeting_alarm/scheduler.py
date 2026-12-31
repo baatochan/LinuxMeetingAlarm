@@ -36,6 +36,9 @@ class Handled:
     # A moved meeting has a different start, which makes its alarms ring again.
     meeting_start: datetime
     until: datetime
+    # Whether the user clicked "Join" early. The alarm at the start then only rings if
+    # there is no call, because the user may have left again.
+    joined_early: bool = False
 
 
 def due_alarms(
@@ -53,12 +56,15 @@ def due_alarms(
         end = max(meeting.end, meeting.start + SHORTEST_MEETING)
         if now >= end or decide(meeting, choices).status is not Status.RINGS:
             continue
+        reaction = handled.get(meeting.id)
+        if in_call and reaction and reaction.joined_early:
+            continue
         alarms_of_meeting = _stage_alarms(meeting, stages)
         # Without a link the meeting is probably in a room, where nobody joins a call.
         if last_alarm.enabled and meeting.join_url and not in_call:
             alarms_of_meeting.append(_alarm_after_start(meeting, last_alarm))
         alarm = _latest_alarm(alarms_of_meeting, now)
-        if alarm and not _is_handled(alarm, handled.get(meeting.id)):
+        if alarm and not _is_handled(alarm, reaction):
             alarms.append(alarm)
     return sorted(alarms, key=lambda alarm: alarm.meeting.start)
 
