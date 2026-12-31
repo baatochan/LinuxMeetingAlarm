@@ -47,6 +47,7 @@ class LoadConfigTest(unittest.TestCase):
             config.stages, (Stage(True, 10), Stage(True, 2), Stage(True, 0))
         )
         self.assertEqual(config.last_alarm, LastAlarm(True, 2))
+        self.assertEqual(config.teams_browser, "Edge")
         self.assertIsNone(config.sound_output)
         self.assertEqual(config.alarm_sound, "Platinum")
         self.assertEqual(config.alarm_volume, 100)
@@ -143,6 +144,8 @@ class LoadConfigTest(unittest.TestCase):
             ("alarm_volume", 101),
             ("alarm_volume", 50.5),
             ("alarm_volume", True),
+            ("teams_browser", "Other"),
+            ("teams_browser", ["Edge"]),
             ("phone", None),
             ("phone", {}),
             ("phone", {"enabled": 1, "device_id": "x"}),
@@ -161,6 +164,7 @@ class LoadConfigTest(unittest.TestCase):
             calendar_client=Path.home() / "server.py",
             stages=(Stage(False, 30), Stage(True, 5), Stage(True, 0)),
             last_alarm=LastAlarm(False, 7),
+            teams_browser="Firefox",
             sound_output="speakers",
             alarm_sound="Oxygen",
             alarm_volume=None,

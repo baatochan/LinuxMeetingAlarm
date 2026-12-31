@@ -6,7 +6,7 @@ Normal notifications are easy to overlook or dismiss. This app escalates until t
 
 ## Environment
 
-- Ubuntu 24.04, KDE Plasma 5.27, X11, PipeWire. Teams runs as an Edge PWA.
+- Ubuntu 24.04, KDE Plasma 5.27, X11, PipeWire. Teams runs as an Edge PWA. Other browsers can be chosen in Settings.
 - System Python (`/usr/bin/python3`), where `gi` and `pydbus` are available.
 - Settings and machine-specific values (including the path to the calendar client) live in a local config file outside the repo.
 
@@ -31,16 +31,16 @@ Normal notifications are easy to overlook or dismiss. This app escalates until t
 ## Alarm
 
 - Up to three stages, by default 10 minutes before, 2 minutes before, and at the start. Times are configurable, and each stage can be turned off (see Settings).
-- **Last alarm:** rings once more after the start, by default 2 minutes, if Edge is not using the microphone then. Any call at that moment cancels it for this meeting, even one from an overlapping or previous meeting. A call that has already ended by then does not. It only rings for meetings with a link that have not ended yet. "Got it" at an earlier stage and "Join" do not stop it, because neither means that the user has really joined.
+- **Last alarm:** rings once more after the start, by default 2 minutes, if the browser is not using the microphone then. Any call at that moment cancels it for this meeting, even one from an overlapping or previous meeting. A call that has already ended by then does not. It only rings for meetings with a link that have not ended yet. "Got it" at an earlier stage and "Join" do not stop it, because neither means that the user has really joined.
 - Each stage opens a full-screen window on the primary screen, on top of everything, with the title and time always shown, and loops a sound until the user reacts.
 - The sound plays on the output chosen in Settings, for example the laptop speakers while a headset stays the system default. The app never changes the system default.
 - No reaction for 30 seconds: if phone ringing is on, also ring the chosen phone through KDE Connect and send it the meeting title. This happens once per alarm, because KDE Connect cannot stop the ringing again. If it fails, the alarm window says so and the app tries again every 30 seconds.
 - Buttons:
   - **Got it:** silences this stage only; later stages still ring
-  - **Join:** opens the Teams link, in the Teams app if it is installed from Edge, and stops the remaining stages before the start. After an early click, the alarm at the start still rings if there is no call by then, because the user may have left again; within the last minute it does not, to give Teams time to open. The last alarm still rings, unless it was the one that was answered; hidden if there is no link
+  - **Join:** opens the Teams link, in the Teams app if it is installed from the chosen browser, and stops the remaining stages before the start. After an early click, the alarm at the start still rings if there is no call by then, because the user may have left again; within the last minute it does not, to give Teams time to open. The last alarm still rings, unless it was the one that was answered; hidden if there is no link
   - **Skip this meeting:** no more alarms for this occurrence
   - **Mute series:** only for recurring meetings
-- Being in a call also stops the alarm: Edge has a `Stream/Input/Audio` stream in `pw-dump`. This only counts for a meeting that has started, and not if the user was already in that call beforehand (back-to-back meetings). An interruption of up to 3 seconds, such as switching to another headset, is still the same call. If several meetings have started, joining a call stops the alarms of all of them.
+- Being in a call also stops the alarm: the browser chosen in Settings has a `Stream/Input/Audio` stream in `pw-dump`. This only counts for a meeting that has started, and not if the user was already in that call beforehand (back-to-back meetings). An interruption of up to 3 seconds, such as switching to another headset, is still the same call. If several meetings have started, joining a call stops the alarms of all of them.
 - Overlapping meetings are shown one at a time, starting with the one that starts first. Handling one reveals the next, and the window says how many are waiting. The sound plays only once at a time and continues until every open alarm is handled.
 - A new stage for a meeting replaces its previous window if that one is still open.
 - If several stages have already passed, for example because the meeting was added late or the PC was asleep, only the latest one rings.
@@ -59,6 +59,7 @@ A settings window, opened from the tray icon. Changes apply without a restart.
 
 - **Alarm stages:** each of the three stages has an on/off switch and a time in minutes before the start (0 = at the start). Defaults: 10, 2 and 0, all on. Any or all of them can be turned off.
 - **Last alarm:** an on/off switch and a time in minutes after the start (1 to 60). Defaults: on, 2.
+- **Browser:** where Teams runs: Edge (default), Chrome, Chromium or Firefox. Used to notice calls and to open links.
 - If all alarms are off, nothing rings, not even "Always ring" meetings, and the tray icon shows that alarms are off.
 - **Sound output:** "System default" (the default setting) or a specific device from the list of connected outputs.
   - Store the PipeWire node name, because numeric IDs can change.

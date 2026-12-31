@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Notices when the user joins a call in Edge, where Teams runs."""
+"""Notices when the user joins a call in the browser where Teams runs."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from .browsers import Browser
 from .pipewire import PipeWireError, properties_of, read_objects
 
 # Switching to another headset can close the microphone for a moment. That must not
@@ -24,7 +25,8 @@ class Call:
 class CallDetector:
     """Follows the current call. Has to be asked regularly."""
 
-    def __init__(self) -> None:
+    def __init__(self, browser: Browser) -> None:
+        self._browser = browser
         self._checked_at: datetime | None = None
         self._last_in_call_at: datetime | None = None
         self._joined_at: datetime | None = None
@@ -32,7 +34,7 @@ class CallDetector:
     def check(self, now: datetime) -> Call | None:
         """Return the current call, also during a short interruption."""
         try:
-            in_call = is_in_call()
+            in_call = is_in_call(self._browser)
         except PipeWireError:
             # Not reported, because the sound of the alarm has the same problem and
             # reports it.
@@ -55,12 +57,12 @@ class CallDetector:
         self._last_in_call_at = now
 
 
-def is_in_call() -> bool:
-    """Return whether Edge is using a microphone."""
+def is_in_call(browser: Browser) -> bool:
+    """Return whether the browser is using a microphone."""
     streams = [properties_of(item) for item in read_objects()]
     return any(
         stream.get("media.class") == "Stream/Input/Audio"
-        and stream.get("application.process.binary") == "msedge"
+        and stream.get("application.process.binary") in browser.process_names
         for stream in streams
     )
 

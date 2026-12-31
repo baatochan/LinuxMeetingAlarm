@@ -47,6 +47,8 @@ class FakePipeWire:
         environment.start()
         test.addCleanup(environment.stop)
 
+        # The process that uses the microphone during a call.
+        self.browser = "msedge"
         self.connect()
         self.volume = 70
         self.set_player("exec sleep 10")

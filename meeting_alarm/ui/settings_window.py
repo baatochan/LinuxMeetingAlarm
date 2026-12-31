@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..browsers import BROWSERS
 from ..config import (
     ALARM_SOUNDS,
     MAX_MINUTES_AFTER,
@@ -124,6 +125,15 @@ class SettingsWindow(QWidget):
             "with a link that are still running."
         )
         layout.addWidget(self._last_alarm_note)
+        self._browser = QComboBox()
+        self._browser.addItems(BROWSERS)
+        self._browser.setCurrentText(self._config.teams_browser)
+        self._browser.currentIndexChanged.connect(self._apply)
+        browser_row = QHBoxLayout()
+        browser_row.addWidget(QLabel("I use Teams in:"))
+        browser_row.addStretch()
+        browser_row.addWidget(self._browser)
+        layout.addLayout(browser_row)
         self._times_note = _note()
         layout.addWidget(self._times_note)
         return section
@@ -271,6 +281,7 @@ class SettingsWindow(QWidget):
                 self._last_enabled.isChecked(), self._last_minutes.value()
             ),
             sound_output=self._output.currentData(),
+            teams_browser=self._browser.currentText(),
             alarm_sound=self._sound.currentText(),
             alarm_volume=(
                 self._volume.value() if self._change_volume.isChecked() else None

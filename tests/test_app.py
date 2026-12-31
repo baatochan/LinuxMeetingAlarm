@@ -20,6 +20,7 @@ from meeting_alarm.app import (
     run_app,
     run_test_alarm,
 )
+from meeting_alarm.browsers import BROWSERS
 from meeting_alarm.config import Config, LastAlarm, PhoneSettings, Stage
 from meeting_alarm.pipewire import PipeWireError
 from meeting_alarm.rules import Choices, EventChoice
@@ -101,7 +102,9 @@ class AlarmAppTest(unittest.TestCase):
         """Return a meeting whose link was opened 5 minutes before the start."""
         meeting = meeting_starting_in(5, join_url="https://example.com/join")
         self.react("join", self.ring_for(meeting))
-        self.open_link.assert_called_once_with("https://example.com/join")
+        self.open_link.assert_called_once_with(
+            "https://example.com/join", BROWSERS["Edge"]
+        )
         two_minutes_before = meeting.start - timedelta(minutes=2)
         self.assertIsNone(self.refresh_at(two_minutes_before, False))
         return meeting
@@ -225,7 +228,7 @@ class AlarmAppTest(unittest.TestCase):
     def refresh_at(self, moment, in_call):
         """Refresh at the given time, and return the IDs of the ringing meetings."""
         self.simulated_time = moment
-        self.pipewire.set_objects([stream("msedge")] if in_call else [])
+        self.pipewire.set_objects([stream(self.pipewire.browser)] if in_call else [])
         self.window.reset_mock()
         with patch("meeting_alarm.app.datetime") as clock:
             clock.now.return_value = moment
@@ -456,6 +459,21 @@ class AlarmAppTest(unittest.TestCase):
         save_config.assert_called_once_with(config)
         self.assertEqual(self.sound_class.call_args.args[0], "Oxygen")
         self.assert_ringing(self.app, False)
+
+    def test_chosen_browser_is_used_for_calls_and_links(self):
+        self.patch("save_config")
+        config = Config(Path("server.py"), teams_browser="Firefox")
+        self.app._settings.config_changed.emit(config)
+        meeting = meeting_starting_in(5, join_url="https://example.com/join")
+        self.app._on_calendar_fetched([meeting])
+        self.assertEqual(self.refresh_at(meeting.start, True), "event-1")
+        second = timedelta(seconds=1)
+        self.pipewire.browser = "firefox"
+        self.assertIsNone(self.refresh_at(meeting.start + second, True))
+        self.app._handled.clear()
+        self.refresh_at(meeting.start + 10 * second, False)
+        self.react("join", self.window.show_alarm.call_args.args[0])
+        self.open_link.assert_called_once_with(meeting.join_url, BROWSERS["Firefox"])
 
     def test_old_sound_stops_before_the_new_one_is_created(self):
         self.patch("save_config")

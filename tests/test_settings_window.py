@@ -17,6 +17,7 @@ from .qt import close_windows, qt_app
 CONFIG = Config(
     Path("server.py"),
     stages=(Stage(True, 15), Stage(False, 5), Stage(True, 0)),
+    teams_browser="Chrome",
     sound_output="speakers",
     alarm_sound="Krypton",
     alarm_volume=80,
@@ -62,6 +63,10 @@ class SettingsWindowTest(unittest.TestCase):
         self.window._last_enabled.click()
         self.assertEqual(self.changes[-1].last_alarm, LastAlarm(False, 4))
         self.assertFalse(self.window._last_minutes.isEnabled())
+
+    def test_browser(self):
+        self.window._browser.setCurrentText("Firefox")
+        self.assertEqual(self.changes, [replace(CONFIG, teams_browser="Firefox")])
 
     def test_warns_if_all_alarms_are_off(self):
         self.assertFalse(self.window._times_note.isVisible())

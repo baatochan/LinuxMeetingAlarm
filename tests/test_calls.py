@@ -3,6 +3,7 @@ import json
 import unittest
 from datetime import timedelta
 
+from meeting_alarm.browsers import BROWSERS
 from meeting_alarm.calls import CallDetector, is_in_call
 from meeting_alarm.pipewire import PipeWireError
 
@@ -24,23 +25,31 @@ class IsInCallTest(unittest.TestCase):
         for name, (streams, expected) in cases.items():
             self.pipewire.set_objects([{"id": 1}, sink(4, "speakers"), *streams])
             with self.subTest(name):
-                self.assertEqual(is_in_call(), expected)
+                self.assertEqual(is_in_call(BROWSERS["Edge"]), expected)
+
+    def test_only_the_chosen_browser_counts(self):
+        processes = {"Edge": "msedge", "Chrome": "chrome", "Firefox": "firefox"}
+        for used, process in processes.items():
+            self.pipewire.set_objects([stream(process)])
+            for chosen in processes:
+                with self.subTest(used=used, chosen=chosen):
+                    self.assertEqual(is_in_call(BROWSERS[chosen]), used == chosen)
 
     def test_microphone_that_was_closed_during_the_check_is_no_call(self):
         first = json.dumps([stream("msedge")])
         closed = json.dumps([{"id": 7, "info": None}])
         self.pipewire.add_command("pw-dump", f"echo '{first}'; echo '{closed}'")
-        self.assertFalse(is_in_call())
+        self.assertFalse(is_in_call(BROWSERS["Edge"]))
 
     def test_unusual_objects_are_ignored(self):
         self.pipewire.set_objects([{"info": [1]}, {"info": {"props": [1]}}])
-        self.assertFalse(is_in_call())
+        self.assertFalse(is_in_call(BROWSERS["Edge"]))
 
     def test_failure_is_reported(self):
         for script in ("exit 1", "echo '{'", "echo '{}'", "echo '[1]'"):
             self.pipewire.add_command("pw-dump", script)
             with self.subTest(script=script), self.assertRaises(PipeWireError):
-                is_in_call()
+                is_in_call(BROWSERS["Edge"])
 
 
 UNKNOWN = "joined at an unknown time"
@@ -49,7 +58,7 @@ UNKNOWN = "joined at an unknown time"
 class CallDetectorTest(unittest.TestCase):
     def setUp(self):
         self.pipewire = FakePipeWire(self)
-        self.detector = CallDetector()
+        self.detector = CallDetector(BROWSERS["Edge"])
 
     def check(self, second, in_call):
         """Check at a second of the test.
@@ -89,7 +98,7 @@ class CallDetectorTest(unittest.TestCase):
 
     def test_running_call_never_looks_new_after_a_gap(self):
         for gap in (2, 3, 3.5, 4, 5, 6, 3600):
-            self.detector = CallDetector()
+            self.detector = CallDetector(BROWSERS["Edge"])
             self.check(0, True)
             with self.subTest(gap=gap):
                 self.assertEqual(self.check(gap, True), UNKNOWN)

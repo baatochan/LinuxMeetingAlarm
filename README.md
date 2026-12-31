@@ -31,6 +31,7 @@ See [SPEC.md](SPEC.md) for the exact behaviour.
        {"enabled": true, "minutes_before": 0}
      ],
      "last_alarm": {"enabled": true, "minutes_after": 2},
+     "teams_browser": "Edge",
      "sound_output": null,
      "alarm_sound": "Platinum",
      "alarm_volume": 100,
@@ -38,6 +39,7 @@ See [SPEC.md](SPEC.md) for the exact behaviour.
    }
    ```
 
+   - `teams_browser` is where you use Teams: `Edge`, `Chrome`, `Chromium` or `Firefox`.
    - `sound_output` is a PipeWire node name, or `null` for the system default. To find the names, run `wpctl status -n` and look under "Sinks".
    - `alarm_sound` is `Platinum`, `Krypton`, `Scandium`, `Oxygen`, `Helium` or `Beep`.
    - `alarm_volume` is the volume of the chosen output while an alarm rings, in percent, or `null` to leave it alone. Your own volume comes back afterwards. The app cannot tell headphones from speakers, so choose a lower volume if you may be wearing headphones on that output. Headphones in a laptop's own jack usually share the output with its speakers.
@@ -65,9 +67,9 @@ The tray icon shows the state of the app: a blue bell is normal, an orange one m
 - **Left click:** the meetings of the next 7 days, with a menu for each one to skip it, always ring, or mute its series.
 - **Right click:** settings, test alarm and quit.
 
-"Join" opens the meeting in the Teams app if it is installed from Edge, and in a browser tab otherwise. The first time, Edge asks whether Teams may open these links. Allow it and let Edge remember the choice, or the question appears for every meeting.
+Choose in the settings which browser you use Teams in. "Join" opens the meeting in the Teams app if it is installed from that browser, and in a browser tab otherwise. The first time, the browser asks whether Teams may open these links. Allow it and let the browser remember the choice, or the question appears for every meeting.
 
-An alarm also stops when you join a call after the meeting has started. The app notices this when Microsoft Edge starts using a microphone, so it only works for Teams in Edge. The page where you choose your microphone before joining already counts, but if you do not really join, the last alarm still rings. A call that was already running when the meeting starts does not count, because it is probably your previous meeting taking longer. So if you join early, use "Join" in the alarm window. The alarm at the start then only rings if you have left the call again. If several meetings have started, joining a call stops the alarms of all of them.
+An alarm also stops when you join a call after the meeting has started. The app notices this when the chosen browser starts using a microphone, so other calls in that browser count too. This was tested with real Teams calls in Edge, Chrome and Firefox, but not in Chromium. The page where you choose your microphone before joining already counts, but if you do not really join, the last alarm still rings. A call that was already running when the meeting starts does not count, because it is probably your previous meeting taking longer. So if you join early, use "Join" in the alarm window. The alarm at the start then only rings if you have left the call again. If several meetings have started, joining a call stops the alarms of all of them.
 
 If you are not in any call 2 minutes after the start, a last alarm rings, even if you clicked "Got it" or "Join" before. It only rings for meetings with a link that are still running, so not at all if its time is longer than the meeting.
 

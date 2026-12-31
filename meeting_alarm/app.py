@@ -13,6 +13,7 @@ from PyQt5.QtCore import QObject, QTimer
 from PyQt5.QtGui import QCursor
 from PyQt5.QtWidgets import QApplication
 
+from .browsers import BROWSERS
 from .calendar_poller import CalendarPoller
 from .calls import CallDetector
 from .config import Config, ConfigError, save_config
@@ -73,7 +74,7 @@ class AlarmApp(QObject):
             # user reacts to the next alarm.
             self._save_handled()
         self._test_alarm: Alarm | None = None
-        self._calls = CallDetector()
+        self._calls = CallDetector(BROWSERS[config.teams_browser])
 
         self._sound = create_sound(config, store)
         self._phone = PhoneRinger(_phone_for_alarms(config))
@@ -255,6 +256,8 @@ class AlarmApp(QObject):
         self._calendar_error = reason
 
     def _on_config_changed(self, config: Config) -> None:
+        if config.teams_browser != self._config.teams_browser:
+            self._calls = CallDetector(BROWSERS[config.teams_browser])
         self._config = config
         self._try("settings", lambda: save_config(config))
         # Stopped first, because only the old sound knows which volume to put back.
@@ -293,7 +296,8 @@ class AlarmApp(QObject):
         self._mark_handled(alarm.meeting, until=alarm.rings_at)
 
     def _on_join(self, alarm: Alarm) -> None:
-        if alarm.meeting.join_url and open_link(alarm.meeting.join_url):
+        browser = BROWSERS[self._config.teams_browser]
+        if alarm.meeting.join_url and open_link(alarm.meeting.join_url, browser):
             # This does not stop the last alarm, because opening the link does not mean
             # that the user has really joined.
             start = alarm.meeting.start

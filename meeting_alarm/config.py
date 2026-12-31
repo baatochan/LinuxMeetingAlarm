@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from .browsers import BROWSERS, DEFAULT_BROWSER
 from .json_file import write_json
 
 APP_DIR = "linux-meeting-alarm"
@@ -57,6 +58,8 @@ class Config:
     calendar_client: Path
     stages: tuple[Stage, ...] = DEFAULT_STAGES
     last_alarm: LastAlarm = DEFAULT_LAST_ALARM
+    # One of the names in BROWSERS.
+    teams_browser: str = DEFAULT_BROWSER
     # A PipeWire node name, or None for the system default.
     sound_output: str | None = None
     alarm_sound: str = ALARM_SOUNDS[0]
@@ -94,6 +97,7 @@ def save_config(config: Config) -> None:
     data["stages"] = [asdict(stage) for stage in config.stages]
     data["last_alarm"] = asdict(config.last_alarm)
     data["sound_output"] = config.sound_output
+    data["teams_browser"] = config.teams_browser
     data["alarm_sound"] = config.alarm_sound
     data["alarm_volume"] = config.alarm_volume
     data["phone"] = asdict(config.phone)
@@ -124,6 +128,11 @@ def _parse_config(data: dict[str, Any]) -> Config:
     if sound_output is not None and not isinstance(sound_output, str):
         raise ConfigError('"sound_output" must be a name or null')
 
+    teams_browser = data.get("teams_browser", DEFAULT_BROWSER)
+    # A list would not even be allowed in the check for a known name.
+    if not isinstance(teams_browser, str) or teams_browser not in BROWSERS:
+        raise ConfigError(f'"teams_browser" must be one of {", ".join(BROWSERS)}')
+
     alarm_sound = data.get("alarm_sound", ALARM_SOUNDS[0])
     if alarm_sound not in ALARM_SOUNDS:
         raise ConfigError(f'"alarm_sound" must be one of {", ".join(ALARM_SOUNDS)}')
@@ -152,6 +161,7 @@ def _parse_config(data: dict[str, Any]) -> Config:
         stages=stages,
         last_alarm=last_alarm,
         sound_output=sound_output,
+        teams_browser=teams_browser,
         alarm_sound=alarm_sound,
         alarm_volume=alarm_volume,
         phone=phone,
