@@ -42,7 +42,7 @@ class PhoneSettings:
     device_id: str | None
 
 
-MAX_MINUTES_BEFORE = 24 * 60
+MAX_MINUTES_BEFORE = 90
 MAX_MINUTES_AFTER = 60
 DEFAULT_STAGES: tuple[Stage, ...] = (Stage(True, 10), Stage(True, 2), Stage(True, 0))
 DEFAULT_LAST_ALARM = LastAlarm(True, 2)
@@ -181,12 +181,10 @@ def _parse_stage(data: Any) -> Stage:
     minutes_before = data.get("minutes_before")
     if not isinstance(enabled, bool):
         raise ConfigError('"enabled" must be true or false for each of the "stages"')
-    if type(minutes_before) is not int or not 0 <= minutes_before <= MAX_MINUTES_BEFORE:
-        raise ConfigError(
-            f'"minutes_before" must be from 0 to {MAX_MINUTES_BEFORE} '
-            'for each of the "stages"'
-        )
-    return Stage(enabled, minutes_before)
+    if type(minutes_before) is not int or minutes_before < 0:
+        raise ConfigError('"minutes_before" must be 0 or more for each of the "stages"')
+    # Older versions allowed more. That must not keep the app from starting.
+    return Stage(enabled, min(minutes_before, MAX_MINUTES_BEFORE))
 
 
 def _parse_last_alarm(data: Any) -> LastAlarm:

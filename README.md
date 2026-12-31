@@ -39,6 +39,7 @@ See [SPEC.md](SPEC.md) for the exact behaviour.
    }
    ```
 
+   - `minutes_before` is at most 90, and `minutes_after` is from 1 to 60.
    - `teams_browser` is where you use Teams: `Edge`, `Chrome`, `Chromium` or `Firefox`.
    - `sound_output` is a PipeWire node name, or `null` for the system default. To find the names, run `wpctl status -n` and look under "Sinks".
    - `alarm_sound` is `Platinum`, `Krypton`, `Scandium`, `Oxygen`, `Helium` or `Beep`.

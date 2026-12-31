@@ -57,7 +57,7 @@ Normal notifications are easy to overlook or dismiss. This app escalates until t
 
 A settings window, opened from the tray icon. Changes apply without a restart.
 
-- **Alarm stages:** each of the three stages has an on/off switch and a time in minutes before the start (0 = at the start). Defaults: 10, 2 and 0, all on. Any or all of them can be turned off.
+- **Alarm stages:** each of the three stages has an on/off switch and a time in minutes before the start (0 = at the start, at most 90). Defaults: 10, 2 and 0, all on. Any or all of them can be turned off.
 - **Last alarm:** an on/off switch and a time in minutes after the start (1 to 60). Defaults: on, 2.
 - **Browser:** where Teams runs: Edge (default), Chrome, Chromium or Firefox. Used to notice calls and to open links.
 - If all alarms are off, nothing rings, not even "Always ring" meetings, and the tray icon shows that alarms are off.

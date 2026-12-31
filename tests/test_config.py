@@ -84,7 +84,6 @@ class LoadConfigTest(unittest.TestCase):
             [],
             {"enabled": 1, "minutes_before": 5},
             {"enabled": True, "minutes_before": -1},
-            {"enabled": True, "minutes_before": 24 * 60 + 1},
             {"enabled": True, "minutes_before": "5"},
             {"enabled": True, "minutes_before": True},
         )
@@ -92,6 +91,14 @@ class LoadConfigTest(unittest.TestCase):
             self.write_stages(valid, valid, invalid)
             with self.subTest(invalid=invalid), self.assertRaises(ConfigError):
                 load_config()
+
+    def test_too_early_stages_are_moved_to_the_limit(self):
+        self.write_stages(
+            {"enabled": True, "minutes_before": 1440},
+            {"enabled": True, "minutes_before": 91},
+            {"enabled": True, "minutes_before": 90},
+        )
+        self.assertEqual(load_config().stages, (Stage(True, 90),) * 3)
 
     def test_invalid_last_alarm(self):
         invalid_values = (
